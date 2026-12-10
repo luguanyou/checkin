@@ -18,6 +18,7 @@ import type {
   UserStatus,
 } from './types';
 import { ApiClient } from './client';
+import { createReportApi } from './training-reports';
 import type { TeacherTeachingContent, TeacherTeachingContentList, TeachingContent, TeachingContentInput } from './teaching-content-types';
 import type { RegistrationApplication, RegistrationClass, StudentRegistrationInput } from './registration-types';
 import type { MonitorManagement, MonitorProject, MonitorProjectOption, MonitorSaveInput } from './monitor-types';
@@ -39,6 +40,7 @@ function json(method: string, body?: unknown): RequestInit {
 
 export function createApi(client: ApiClient) {
   return {
+    reports: createReportApi(client),
     teachingContent: {
       list: (classId: string) => client.request<TeacherTeachingContentList>(`/classes/${classId}/teaching-content`),
       studentList: (classId: string) => client.request<{ items: TeachingContent[] }>(`/student/classes/${classId}/teaching-content`, { cache: 'no-store' }),

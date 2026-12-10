@@ -6,6 +6,7 @@ const { createScoreFixture, handleScoreRequest } = require('./scores-browser-fix
 
 const root = path.join(__dirname, '..');
 const baseUrl = 'http://127.0.0.1:4173';
+const reportPhoto = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a2Z8AAAAASUVORK5CYII=', 'base64');
 
 async function waitForServer() {
   for (let attempt = 0; attempt < 40; attempt += 1) {
@@ -81,11 +82,31 @@ async function installApi(page, data) {
       { id: 'class-2', name: '一班', course_name: '绘图', term: '2026', teacher_name: '李老师', attendance_visible: false, score_visibility: 'HIDDEN' },
     ] });
     if (endpoint === '/api/v1/student/classes/class-1/teaching-content') return json({ items: [] });
+    const reportRoot = '/api/v1/student/classes/class-1/reports';
+    if (endpoint === reportRoot) return json({
+      items: [{ id: 'practice', title: '实训一', status: 'OPEN', version: data.reportSubmission?.version ?? 0,
+        page_count: data.reportSubmission?.pages.length ?? 0, submitted_at: data.reportSubmission?.submitted_at ?? null }],
+      course_name: '设计', class_name: '一班', writable: true,
+    });
+    if (endpoint === reportRoot + '/practice/submission') {
+      if (method === 'PUT') {
+        const manifest = JSON.parse(request.postData().match(/name="manifest"\r\n\r\n([^\r\n]+)/)[1]);
+        assert.deepEqual(manifest, { version: 0, pages: [{ file_index: 0 }, { file_index: 1 }] });
+        assert.ok(request.postData().indexOf('second.png') < request.postData().indexOf('first.png'));
+        data.reportSubmission = { version: 1, submitted_at: '2026-12-10T06:00:00Z',
+          pages: [{ id: 'p1', position: 1 }, { id: 'p2', position: 2 }] };
+      }
+      return json(data.reportSubmission ?? { version: 0, submitted_at: null, pages: [] });
+    }
+    if (endpoint.startsWith(reportRoot + '/practice/pages/')) {
+      return route.fulfill({ status: 200, contentType: 'image/png', body: reportPhoto });
+    }
     if (endpoint === '/api/v1/student/classes/class-1') return json({ ...data.visibility,
       attendance: data.visibility.attendance_visible ? [{ id: 'a1', date: '2026-11-02', status: 'present', session_status: 'COMPLETED' }] : null,
       score: data.visibility.score_visibility === 'HIDDEN' ? null : { final_score: '75.2', status: 'READY' }, details: null,
     });
     if (endpoint === '/api/v1/student/classes/class-2/teaching-content') return json({ items: [] });
+    if (endpoint === '/api/v1/student/classes/class-2/reports') return json({ items: [], course_name: '绘图', class_name: '一班', writable: true });
     if (endpoint === '/api/v1/student/classes/class-2') return json({ attendance_visible: false, score_visibility: 'HIDDEN', attendance: null, score: null, details: null });
     if (endpoint === '/api/v1/classes/class-1/students/s1/reset-password' && method === 'POST') {
       data.resetPassword = request.postDataJSON().temporary_password;
@@ -195,6 +216,14 @@ async function run() {
     await studentPage.getByRole('heading', { name: '我的课程' }).waitFor();
     assert.equal(new URL(studentPage.url()).pathname, '/student');
     await studentPage.getByLabel('课程班级').selectOption('class-1');
+    await studentPage.getByLabel('实训任务').selectOption('practice');
+    await studentPage.getByLabel('选择照片').setInputFiles([
+      { name: 'first.png', mimeType: 'image/png', buffer: reportPhoto },
+      { name: 'second.png', mimeType: 'image/png', buffer: reportPhoto },
+    ]);
+    await studentPage.getByRole('button', { name: '前移第 2 页' }).click();
+    await studentPage.getByRole('button', { name: '提交报告' }).click();
+    await studentPage.getByText(/已提交 · 共 2 页/).waitFor();
     await studentPage.getByText('老师暂未开放考勤查看').waitFor();
     await studentPage.getByText('老师暂未开放平时分查看').waitFor();
     studentData.visibility = { attendance_visible: true, score_visibility: 'TOTAL' };

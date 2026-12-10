@@ -18,6 +18,14 @@ EXPECTED_TABLES = {
     "score_settings",
     "score_items",
     "score_records",
+    "monitor_grants",
+    "registration_reviewers",
+    "student_registrations",
+    "teaching_content",
+    "teaching_publications",
+    "report_tasks",
+    "report_submissions",
+    "report_pages",
 }
 
 

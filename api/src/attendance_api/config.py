@@ -16,6 +16,10 @@ class Settings(BaseSettings):
     admin_username: str = "admin"
     admin_display_name: str = "超级管理员"
     admin_password: SecretStr | None = None
+    report_max_pages: int = 40
+    report_max_image_bytes: int = 12 * 1024 * 1024
+    report_max_upload_bytes: int = 80 * 1024 * 1024
+    report_max_pixels: int = 52_000_000
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

@@ -1,0 +1,11 @@
+.student-reports { margin-top: 20px; padding: 20px; }
+.student-reports > header { margin-bottom: 12px; }
+.student-reports h2 { margin: 0; }
+.report-editor { min-width: 0; margin: 0; padding: 0; border: 0; }
+.report-photo-grid { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 170px), 1fr)); gap: 12px; padding: 0; }
+.report-photo-grid li { border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
+.report-photo-preview { display: grid; place-items: center; height: 160px; margin-bottom: 8px; background: var(--surface, #f6f7f8); }
+.report-photo-preview a { display: flex; height: 100%; max-width: 100%; }
+.report-photo-preview img { height: 100%; width: 100%; object-fit: contain; }
+.report-photo-actions { display: flex; flex-wrap: wrap; gap: 2px; margin-top: 4px; }
+.report-editor label:focus-within { outline: 2px solid currentColor; }
