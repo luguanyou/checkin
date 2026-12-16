@@ -54,6 +54,11 @@ async function handleScoreRequest({ route, endpoint, method, url, book, json, er
   }
   if (suffix === '/settings' && method === 'PUT') {
     book.settings = { base_score: body.base_score, factors: body.factors };
+  } else if (suffix === '/student-records' && method === 'PUT') {
+    for (const change of body.records) {
+      const record = book.records.find(row => row.item_id === change.item_id && row.enrollment_id === body.enrollment_id);
+      Object.assign(record, change);
+    }
   } else if (suffix === '/items' && method === 'POST') {
     const { expected_version, ...item } = body;
     const created = { ...item, id: `score-item-${book.items.length + 1}` };

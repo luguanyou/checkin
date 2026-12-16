@@ -10,6 +10,7 @@ from attendance_api.models import (
     ClassGroup,
     Course,
     Enrollment,
+    QuickSession,
     RegistrationReviewer,
     Student,
     User,
@@ -25,17 +26,20 @@ def visibility(group: ClassGroup) -> dict[str, Any]:
     }
 
 
-def student_classes(db: Session, user: User) -> list[dict[str, Any]]:
+def student_classes(db: Session, user: User | QuickSession) -> list[dict[str, Any]]:
     from attendance_api.modules.monitors.service import project_list
 
-    monitor_classes = {item["class_id"] for item in project_list(db, user)}
-    review_classes = set(
-        db.scalars(
-            select(RegistrationReviewer.class_group_id).where(
-                RegistrationReviewer.user_id == user.id
+    monitor_classes: set[str] = set()
+    review_classes: set[str] = set()
+    if isinstance(user, User):
+        monitor_classes = {item["class_id"] for item in project_list(db, user)}
+        review_classes = set(
+            db.scalars(
+                select(RegistrationReviewer.class_group_id).where(
+                    RegistrationReviewer.user_id == user.id
+                )
             )
         )
-    )
     rows = db.execute(
         select(ClassGroup, Course, User.display_name)
         .join(Course, Course.id == ClassGroup.course_id)
@@ -58,13 +62,17 @@ def student_classes(db: Session, user: User) -> list[dict[str, Any]]:
             and group.status == "ACTIVE"
             and course.status == "ACTIVE",
             **visibility(group),
+            "score_visibility": "HIDDEN"
+            if isinstance(user, QuickSession)
+            else group.score_visibility,
         }
         for group, course, teacher_name in rows
+        if isinstance(user, User) or (group.status == "ACTIVE" and course.status == "ACTIVE")
     ]
 
 
 def get_enrolled_class(
-    db: Session, *, user: User, class_id: str
+    db: Session, *, user: User | QuickSession, class_id: str
 ) -> tuple[Enrollment, ClassGroup, Course]:
     row = db.execute(
         select(Enrollment, ClassGroup, Course)
@@ -76,12 +84,14 @@ def get_enrolled_class(
             Enrollment.status == "ACTIVE",
         )
     ).one_or_none()
-    if row is None:
+    if row is None or (
+        isinstance(user, QuickSession) and (row[1].status != "ACTIVE" or row[2].status != "ACTIVE")
+    ):
         raise ApiError(404, "RESOURCE_NOT_FOUND", "班级不存在或已不在名单中")
     return row[0], row[1], row[2]
 
 
-def student_class_data(db: Session, *, user: User, class_id: str) -> dict[str, Any]:
+def student_class_data(db: Session, *, user: User | QuickSession, class_id: str) -> dict[str, Any]:
     enrollment, group, course = get_enrolled_class(db, user=user, class_id=class_id)
     result: dict[str, Any] = {
         **visibility(group),
@@ -108,6 +118,9 @@ def student_class_data(db: Session, *, user: User, class_id: str) -> dict[str, A
             }
             for record, session in rows
         ]
+    if isinstance(user, QuickSession):
+        result["score_visibility"] = "HIDDEN"
+        return result
     if group.score_visibility in {"TOTAL", "DETAILS"}:
         book = get_book(
             db,

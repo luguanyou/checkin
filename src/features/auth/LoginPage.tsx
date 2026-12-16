@@ -1,3 +1,4 @@
+import { LoginOptions } from './QuickAccess';
 import { Link } from 'react-router-dom';
 import { useState, type FormEvent } from 'react';
 import { LockKeyhole, UserRound } from 'lucide-react';
@@ -29,10 +30,11 @@ export function LoginPage() {
   }
   return <main className="auth-page"><section className="auth-panel" aria-labelledby="login-title">
     <div className="auth-brand"><span aria-hidden="true">课</span><strong>课点</strong></div>
-    <div className="auth-copy"><p className="eyebrow">课堂管理与学生查询</p><h1 id="login-title">登录课点</h1><p>教师管理课堂；学生可自助注册，审核通过后用学号登录。</p></div>
+    <div className="auth-copy"><p className="eyebrow">课堂管理与学生查询</p><h1 id="login-title">登录课点</h1><p>只看资料和作业？直接打开老师分享的学习链接，无需登录。</p></div>
+    <LoginOptions>
     <form onSubmit={submit} noValidate>
       <label className="field"><span>学号 / 账号</span><span className="input-wrap"><UserRound aria-hidden="true" /><input name="username" autoComplete="username" placeholder="学生请输入学号" aria-describedby="login-account-hint" value={username} onChange={(e) => setUsername(e.target.value)} aria-invalid={Boolean(errors.username)} /></span>{errors.username && <small className="field-error">{errors.username}</small>}</label>
-      <p className="form-note" id="login-account-hint">学生请填写学号，不要填写姓名；教师和管理员请填写账号。</p>
+      <p className="form-note" id="login-account-hint">学生用学号登录，可提交实训报告、查考勤和成绩。</p>
       <label className="field"><span>密码</span><span className="input-wrap"><LockKeyhole aria-hidden="true" /><input name="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} aria-invalid={Boolean(errors.password)} /></span>{errors.password && <small className="field-error">{errors.password}</small>}</label>
       <label className="remember-password"><input type="checkbox" checked={remember} disabled={pending} aria-describedby="remember-password-note" onChange={(e) => {
         setRemember(e.target.checked);
@@ -46,5 +48,6 @@ export function LoginPage() {
       <summary>忘记密码？</summary>
       <p>请向任课老师或超级管理员提供学号，核对身份后领取临时密码。老师可在班级「学生名单」中点击「重置密码」，超级管理员可在「学生账号」中重置。使用临时密码登录后，按提示设置新密码。</p>
     </details>
+    </LoginOptions>
   </section></main>;
 }

@@ -5,12 +5,14 @@ import { useToast } from '../../components/ToastProvider';
 import './teaching-content.css';
 
 export function ContentList<T extends TeachingContent>({
-  classId, items, kind, student = false, actions,
+  classId, items, kind, student = false, actions, shareToken, onReference,
 }: {
   classId: string;
   items: T[];
   kind: ContentKind;
   student?: boolean;
+  shareToken?: string;
+  onReference?: (id: string) => void;
   actions?: (item: T) => ReactNode;
 }) {
   const api = useApi();
@@ -33,10 +35,12 @@ export function ContentList<T extends TeachingContent>({
     return difference || (upcoming(a) ? deadline : -deadline);
   });
 
-  async function download(item: TeachingContent) {
-    setDownloading(item.id);
+  async function download(item: TeachingContent, id: string) {
+    setDownloading(id);
     try {
-      const file = await api.teachingContent.download(classId, item.id, student);
+      const file = shareToken
+        ? await api.teachingContent.sharedDownload(shareToken, item.id, id)
+        : await api.teachingContent.download(classId, item.id, student, id);
       const url = URL.createObjectURL(file.blob);
       const link = document.createElement('a');
       link.href = url;
@@ -59,7 +63,7 @@ export function ContentList<T extends TeachingContent>({
         {rows.map((item) => {
           const resource = item.resource_id ? materials.get(item.resource_id) : undefined;
           const Title = chapter ? 'h4' : 'h3';
-          return <article key={item.id} id={`teaching-${item.id}`} className="teaching-item">
+          return <article tabIndex={-1} key={item.id} id={`teaching-${item.id}`} className="teaching-item">
             <div className="actions">
               <Title>{item.title}</Title>
               {item.category && <span className="status">{item.category === 'SELF_STUDY' ? '自主学习' : '课堂资料'}</span>}
@@ -68,12 +72,14 @@ export function ContentList<T extends TeachingContent>({
             {item.due_at && <p>截止时间 <time dateTime={item.due_at}>{new Date(item.due_at).toLocaleString('zh-CN', { hour12: false })}</time></p>}
             {item.description && <p className="teaching-description">{item.description}</p>}
             {item.submission_method && <p className="teaching-description">提交方式：{item.submission_method}</p>}
-            {resource && <p>参考资料：<a className="teaching-reference" href={`#teaching-${resource.id}`}>{resource.title}</a></p>}
+            {resource && <p>参考资料：{onReference
+              ? <button className="teaching-reference btn btn-ghost" onClick={() => onReference(resource.id)}>{resource.title}</button>
+              : <a className="teaching-reference" href={`#teaching-${resource.id}`}>{resource.title}</a>}</p>}
             <div className="actions">
               {item.url && <a className="btn btn-secondary btn-sm" href={item.url} target="_blank" rel="noopener noreferrer">打开链接</a>}
-              {item.attachment_name && <button className="btn btn-secondary btn-sm" disabled={downloading !== null} onClick={() => void download(item)}>
-                {downloading === item.id ? '下载中…' : `下载 ${item.attachment_name}`}
-              </button>}
+              {item.attachments?.map(file => <button key={file.id} className="btn btn-secondary btn-sm" disabled={downloading !== null} onClick={() => void download(item, file.id)}>
+                {downloading === file.id ? '下载中…' : `下载 ${file.name}`}
+              </button>)}
             </div>
             {actions?.(item)}
           </article>;

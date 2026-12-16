@@ -24,6 +24,9 @@ export interface User {
   updated_at: string;
 }
 
+export type QuickIdentity = Pick<User, 'id' | 'username' | 'display_name'> & { quick_until: string };
+export type QuickWindow = { ends_at: string | null };
+
 export interface LoginResponse {
   access_token: string;
   token_type: 'bearer';

@@ -6,6 +6,8 @@ from sqlalchemy.engine import Engine
 EXPECTED_TABLES = {
     "users",
     "login_sessions",
+    "quick_window",
+    "quick_sessions",
     "courses",
     "class_groups",
     "students",
@@ -22,6 +24,8 @@ EXPECTED_TABLES = {
     "registration_reviewers",
     "student_registrations",
     "teaching_content",
+    "teaching_attachments",
+    "teaching_shares",
     "teaching_publications",
     "report_tasks",
     "report_submissions",

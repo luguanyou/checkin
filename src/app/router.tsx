@@ -1,6 +1,7 @@
 import { StudentRegistrationPage } from '../features/registrations/StudentRegistrationPage';
 import { RegistrationReviewPage } from '../features/registrations/RegistrationReviewPage';
 import { MonitorPage } from '../features/monitors/MonitorPage';
+import { SharedLearningPage } from '../features/portal/SharedLearningPage';
 import { StudentPortalPage } from '../features/portal/StudentPortalPage';
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
@@ -48,6 +49,7 @@ function RoleRoute({ role }: { role: UserRole }) {
 }
 export function AppRoutes() {
   return <Routes>
+    <Route path="/learn" element={<SharedLearningPage />} />
     <Route path="/register" element={<PublicOnly><StudentRegistrationPage /></PublicOnly>} />
     <Route path="/login" element={<PublicOnly><LoginPage /></PublicOnly>} />
     <Route path="/change-password" element={<PasswordRoute />} />

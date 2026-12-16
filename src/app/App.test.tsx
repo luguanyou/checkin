@@ -53,7 +53,7 @@ describe('App', () => {
   });
 
   it('validates login fields before sending a request', async () => {
-    const fetcher = vi.fn(async () => new Response(JSON.stringify({
+    const fetcher = vi.fn(async (_input: RequestInfo | URL) => new Response(JSON.stringify({
       code: 'AUTHENTICATION_REQUIRED', message: '请先登录', details: {}, request_id: 'r1',
     }), { status: 401, headers: { 'Content-Type': 'application/json' } }));
     vi.stubGlobal('fetch', fetcher);
@@ -61,7 +61,7 @@ describe('App', () => {
     await screen.findByRole('heading', { name: '登录课点' });
     await userEvent.click(screen.getByRole('button', { name: '登录' }));
     expect(screen.getByText('请输入学号或账号')).toBeInTheDocument();
-    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/auth/login'))).toBe(false);
   });
 
   it('submits a non-empty legacy short password', async () => {
@@ -76,8 +76,9 @@ describe('App', () => {
     await userEvent.type(screen.getByLabelText('密码'), 'short-pass');
     await userEvent.click(screen.getByRole('button', { name: '登录' }));
 
-    expect(fetcher).toHaveBeenCalledTimes(2);
-    expect(fetcher.mock.calls[1]?.[1]?.body).toBe(JSON.stringify({
+    const requests = fetcher.mock.calls.filter(([url]) => String(url).endsWith('/auth/login'));
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.[1]?.body).toBe(JSON.stringify({
       username: 'admin', password: 'short-pass',
     }));
   });
@@ -101,7 +102,7 @@ describe('App', () => {
     expect(await screen.findByRole('heading', { name: '教师账号' })).toBeInTheDocument();
     expect(screen.getByText('admin')).toBeInTheDocument();
     expect(window.location.pathname).toBe('/admin');
-    expect(fetcher).toHaveBeenCalledTimes(6);
+    expect(fetcher.mock.calls.filter(([url]) => !String(url).endsWith('/quick/window'))).toHaveLength(6);
     expect(fetcher.mock.calls.some(([input]) => /courses|attendance/.test(String(input)))).toBe(false);
   });
 

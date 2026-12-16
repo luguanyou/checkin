@@ -18,6 +18,7 @@ from attendance_api.schemas.scores import (
     ScoreHistoryResponse,
     SetScoreRecordsRequest,
     SetScoreSettingsRequest,
+    SetStudentScoresRequest,
     UpdateScoreItemRequest,
 )
 
@@ -111,6 +112,17 @@ def set_score_records(
     teacher: Teacher,
 ) -> ScoreBook:
     return _mutate(class_group_id, payload, request, db, teacher, item_id)
+
+
+@router.put("/student-records", operation_id="setStudentScores")
+def set_student_scores(
+    class_group_id: str,
+    payload: SetStudentScoresRequest,
+    request: Request,
+    db: Database,
+    teacher: Teacher,
+) -> ScoreBook:
+    return _mutate(class_group_id, payload, request, db, teacher)
 
 
 @router.get("/history", response_model=ScoreHistoryResponse, operation_id="getScoreHistory")

@@ -3,12 +3,13 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { SharedLearningPage } from './SharedLearningPage';
 import { StudentPortalPage } from './StudentPortalPage';
 import { StudentAccountDialog, StudentPasswordResetDialog, StudentVisibilityDialog } from './TeacherPortalDialogs';
 import { ToastProvider } from '../../components/ToastProvider';
 
 const portal = { classes: vi.fn(), get: vi.fn(), visibility: vi.fn(), setVisibility: vi.fn(), resetPassword: vi.fn(), createAccount: vi.fn() };
-const teachingContent = { studentList: vi.fn() };
+const teachingContent = { sharedList: vi.fn(), studentList: vi.fn() };
 const reports = { list: vi.fn() };
 vi.mock('../../app/auth', () => ({ useApi: () => ({ portal, teachingContent, reports }), useAuth: () => ({ user: { id: 'u1', display_name: '小明', username: '001' }, logout: vi.fn() }) }));
 function mount(children: React.ReactNode, path = '/student') {
@@ -22,14 +23,14 @@ beforeEach(() => {
   reports.list.mockResolvedValue({ items: [], writable: true });
 });
 it('explains closed visibility without showing grades or attendance', async () => {
-  mount(<StudentPortalPage />, '/student?class=c1');
+  mount(<StudentPortalPage />, '/student?class=c1&tab=records');
   expect(await screen.findByText('老师暂未开放考勤查看')).toBeInTheDocument();
   expect(screen.getByText('老师暂未开放平时分查看')).toBeInTheDocument();
   expect(screen.queryByText('项目明细')).not.toBeInTheDocument();
 });
 it('shows only the total in total-only mode', async () => {
   portal.get.mockResolvedValue({ attendance_visible: false, score_visibility: 'TOTAL', attendance: null, score: { final_score: '75.25', status: 'READY' }, details: null });
-  mount(<StudentPortalPage />, '/student?class=c1');
+  mount(<StudentPortalPage />, '/student?class=c1&tab=records');
   expect(await screen.findByText('75.3')).toBeInTheDocument();
   expect(screen.queryByText('项目明细')).not.toBeInTheDocument();
   expect(screen.queryByText('评分规则')).not.toBeInTheDocument();
@@ -42,15 +43,26 @@ it('waits for an explicit choice between same-named classes and only loads the s
     { ...course, id: 'c2', teacher_name: '李老师' },
   ] });
   mount(<StudentPortalPage />);
-  const select = await screen.findByLabelText('课程班级');
-  expect(select).toHaveValue('');
+  const courseButton = await screen.findByRole('button', { name: /李老师/ });
   expect(portal.get).not.toHaveBeenCalled();
   expect(teachingContent.studentList).not.toHaveBeenCalled();
   expect(reports.list).not.toHaveBeenCalled();
-  await user.selectOptions(select, '设计 · 一班 · 2026 · 李老师');
-  await waitFor(() => expect(portal.get).toHaveBeenCalledExactlyOnceWith('c2'));
+  await user.click(courseButton);
   await waitFor(() => expect(teachingContent.studentList).toHaveBeenCalledExactlyOnceWith('c2'));
+  expect(portal.get).not.toHaveBeenCalled();
+  expect(reports.list).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: '实训报告' }));
   await waitFor(() => expect(reports.list).toHaveBeenCalledExactlyOnceWith('c2', true));
+  await user.click(screen.getByRole('button', { name: '考勤成绩' }));
+  await waitFor(() => expect(portal.get).toHaveBeenCalledExactlyOnceWith('c2'));
+});
+it('opens a single class directly and lets students reach reports in one tap', async () => {
+  const user = userEvent.setup();
+  mount(<StudentPortalPage />);
+  expect(await screen.findByText('暂无作业。')).toBeVisible();
+  await user.click(screen.getByRole('button', { name: '实训报告' }));
+  expect(await screen.findByText('老师还没有发布实训任务。')).toBeVisible();
+  expect(screen.queryByText('暂无作业。')).toBeNull();
 });
 it('lets teachers set attendance and score visibility independently', async () => {
   const user = userEvent.setup(); const close = vi.fn();
@@ -106,4 +118,20 @@ it('creates a student account with eight random digits and displays the credenti
   const password = await screen.findByLabelText('临时密码') as HTMLInputElement;
   expect(password.value).toMatch(/^[0-9]{8}$/);
   expect(portal.createAccount).toHaveBeenCalledWith('c1', 's1', password.value);
+});
+
+it('uses only the guest endpoint and follows references without losing the link', async () => {
+  const user = userEvent.setup();
+  const token = 'a'.repeat(48);
+  teachingContent.sharedList.mockResolvedValue({ course_name: '设计', class_name: '一班', items: [
+    { id: 'a', kind: 'ASSIGNMENT', title: '作业一', resource_id: 'r', attachments: [] },
+    { id: 'r', kind: 'MATERIAL', title: '课件', attachments: [{ id: '1', name: '讲义.pdf' }, { id: '2', name: '模板.docx' }] },
+  ] });
+  mount(<SharedLearningPage />, '/learn#' + token);
+  await user.click(await screen.findByRole('button', { name: '课件' }));
+  expect(screen.getAllByRole('button', { name: /下载/ })).toHaveLength(2);
+  expect(teachingContent.sharedList).toHaveBeenCalledWith(token);
+  expect(screen.queryByText('实训报告')).toBeNull();
+  expect(portal.get).not.toHaveBeenCalled();
+  expect(reports.list).not.toHaveBeenCalled();
 });

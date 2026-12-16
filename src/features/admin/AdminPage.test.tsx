@@ -20,6 +20,7 @@ const teacher = {
 
 const logout = vi.fn();
 const api = {
+  auth: { quickWindow: vi.fn().mockResolvedValue({ ends_at: null }), setQuickWindow: vi.fn() },
   adminUsers: {
     list: vi.fn(),
     create: vi.fn(),

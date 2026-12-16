@@ -45,3 +45,9 @@
   color: var(--present);
   text-decoration: underline;
 }
+
+.attachment-row { display:flex; align-items:center; justify-content:space-between; gap:8px; overflow-wrap:anywhere; }
+.teaching-share { padding:16px; }
+.teaching-share p { font-size:14px; line-height:1.6; margin:8px 0 12px; color:var(--muted); }
+.teaching-share input { flex:1 1 220px; min-width:0; padding:10px; border:1px solid var(--border); border-radius:6px; }
+.teaching-item .btn { max-width:100%; white-space:normal; overflow-wrap:anywhere; height:auto; }

@@ -8,7 +8,7 @@ import type { ScoreBook } from '../../api/scores-types';
 import { ToastProvider } from '../../components/ToastProvider';
 import { ScoresPage } from './ScoresPage';
 
-const api = { courses: { list: vi.fn() }, scores: { get: vi.fn(), saveRecords: vi.fn(), saveSettings: vi.fn(), history: vi.fn(), export: vi.fn(), createItem: vi.fn(), updateItem: vi.fn(), deleteItem: vi.fn() } };
+const api = { courses: { list: vi.fn() }, scores: { saveStudent: vi.fn(), get: vi.fn(), saveRecords: vi.fn(), saveSettings: vi.fn(), history: vi.fn(), export: vi.fn(), createItem: vi.fn(), updateItem: vi.fn(), deleteItem: vi.fn() } };
 vi.mock('../../app/auth', () => ({ useApi: () => api }));
 const book: ScoreBook = {
   class_group: { id: 'c1', name: '一班', status: 'ACTIVE' }, course: { id: 'course1', name: '软件工程', status: 'ACTIVE' }, version: 2, readonly: false, rules_ready: false,
@@ -222,4 +222,35 @@ it('requires refresh and another confirmation after a delete version conflict', 
   await user.click(screen.getByRole('button', { name: '删除项目' }));
   expect(api.scores.deleteItem).toHaveBeenLastCalledWith('c1', 'i1', { expected_version: 3 });
   expect(confirm).toHaveBeenCalledTimes(2); confirm.mockRestore();
+});
+
+it('saves several items together for the selected student and keeps removed students read-only', async () => {
+  const user = userEvent.setup();
+  api.scores.saveStudent.mockResolvedValue({ ...book, version: 3 });
+  mount();
+  await user.click(await screen.findByRole('button', { name: '张敏' }));
+  fireEvent.change(screen.getByLabelText('作业 1积分'), { target: { value: '0' } });
+  fireEvent.change(screen.getByLabelText('作业 2积分'), { target: { value: '2.5' } });
+  await user.type(screen.getByLabelText('作业 2备注'), '补交');
+  await user.click(screen.getByRole('button', { name: '保存 2 项修改' }));
+  expect(api.scores.saveStudent).toHaveBeenCalledWith('c1', {
+    enrollment_id: 'e1', expected_version: 2,
+    records: [
+      { item_id: 'i1', points: '0', note: '' },
+      { item_id: 'i2', points: '2.5', note: '补交' },
+    ],
+  });
+  await user.click(screen.getByRole('button', { name: /李明/ }));
+  expect(screen.getByLabelText('作业 1积分')).toBeDisabled();
+});
+
+it('opens a student from the roster and keeps edits on version conflict', async () => {
+  const user = userEvent.setup();
+  api.scores.saveStudent.mockRejectedValue(new ApiError(409, 'SCORE_VERSION_CONFLICT', '冲突'));
+  mount(undefined, '/scores?class_group_id=c1&enrollment_id=e1');
+  fireEvent.change(await screen.findByLabelText('作业 1积分'), { target: { value: '2' } });
+  await user.click(screen.getByRole('button', { name: '保存 1 项修改' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('版本');
+  expect(screen.getByLabelText('作业 1积分')).toHaveValue(2);
+  expect(screen.getByRole('button', { name: '保存 1 项修改' })).toBeDisabled();
 });

@@ -166,3 +166,73 @@ def test_deleting_classes_preserves_shared_material_until_last_publication(
     assert client.delete(second_class).status_code == 409
     assert client.delete(f"{second_class}?delete_related_data=true").status_code == 204
     assert db.get(TeachingContent, item_id) is None
+
+
+def test_multi_attachment_and_revocable_guest_view(portal_client, portal_context):
+    client, app = portal_client
+    db, teacher, student, group, other = portal_context
+    app.dependency_overrides[get_current_user] = lambda: teacher
+    base = f"/api/v1/classes/{group.id}/teaching-content"
+    link = f"/api/v1/classes/{group.id}/teaching-share"
+    learn = "/api/v1/learn"
+    payload = dict(kind="MATERIAL", title="Notes", category="CLASSROOM", class_ids=[group.id])
+    body = {"payload": json.dumps(payload)}
+    files = [("files", ("a.pdf", b"first")), ("files", ("b.docx", b"second"))]
+    assert client.get(base).json()["share_token"] is None
+    created = client.post(base, data=body, files=files)
+    assert created.status_code == 201, created.text
+    item = created.json()
+    first, second = item["attachments"]
+    path = f"/{item['id']}"
+    token = client.put(link).json()
+    wrong = client.put(f"/api/v1/classes/{other.id}/teaching-share").json()
+    app.dependency_overrides[get_current_user] = lambda: student
+    assert client.put(link).status_code == 403
+    url = f"/api/v1/student/classes/{group.id}/teaching-content{path}/attachment"
+    assert client.get(url, params={"attachment_id": second["id"]}).content == b"second"
+    app.dependency_overrides.pop(get_current_user)
+    guest = client.post(learn, json=token)
+    assert guest.status_code == 200, guest.text
+    assert set(guest.json()) == {"class_name", "course_name", "items"}
+    assert "class_ids" not in guest.json()["items"][0]
+    assert guest.headers["cache-control"] == "no-store"
+    download = f"{learn}{path}/{first['id']}"
+    assert client.post(download, json=wrong).status_code == 404
+    assert client.post(download, json=token).content == b"first"
+    assert client.get(url).status_code == 401
+    app.dependency_overrides[get_current_user] = lambda: teacher
+    payload["remove_ids"] = [first["id"]]
+    update = client.put(base + path, data={"payload": json.dumps(payload)}, files=files[:1])
+    assert [f["name"] for f in update.json()["attachments"]] == ["b.docx", "a.pdf"]
+    assert client.post(download, json=token).status_code == 404
+    new = client.put(link).json()
+    assert client.post(learn, json=token).status_code == 404
+    assert client.post(learn, json=new).status_code == 200
+    assert client.delete(link).status_code == 204
+    assert client.post(learn, json=new).status_code == 404
+
+
+def test_assignment_attachment_limits_and_legacy_edit(portal_client, portal_context):
+    client, app = portal_client
+    _, teacher, _, group, _ = portal_context
+    app.dependency_overrides[get_current_user] = lambda: teacher
+    url = f"/api/v1/classes/{group.id}/teaching-content"
+    payload = dict(
+        kind="ASSIGNMENT",
+        title="Exercise",
+        description="Read templates",
+        due_at="2026-12-20T10:00:00Z",
+        submission_method="In class",
+        class_ids=[group.id],
+    )
+    body = {"payload": json.dumps(payload)}
+    files = [("files", (f"{i}.docx", b"template")) for i in range(11)]
+    assert client.post(url, data=body, files=files).status_code == 400
+    assert client.get(url).json()["items"] == []
+    item = client.post(url, data=body, files=files[:10]).json()
+    assert len(item["attachments"]) == 10
+    path = f"{url}/{item['id']}"
+    assert client.put(path, data=body, files=files[-1:]).status_code == 400
+    legacy = {"payload": json.dumps({**payload, "remove_attachment": True})}
+    assert client.put(path, data=legacy).status_code == 400
+    assert client.get(url).json()["items"][0]["attachments"] == item["attachments"]

@@ -95,8 +95,8 @@ def test_project_default_points_seed_records_and_remain_editable(scores) -> None
     book = add_item(client, url, default_points="3")
     item = book["items"][0]
 
-    assert item["default_points"] == "3"
-    assert [record["points"] for record in book["records"]] == ["3", "3"]
+    assert Decimal(item["default_points"]) == 3
+    assert [Decimal(record["points"]) for record in book["records"]] == [3, 3]
 
     saved = client.put(
         f"{url}/items/{item['id']}/records",
@@ -109,16 +109,16 @@ def test_project_default_points_seed_records_and_remain_editable(scores) -> None
     saved_record = next(
         record for record in saved.json()["records"] if record["enrollment_id"] == ids[0]
     )
-    assert saved_record["points"] == "5"
+    assert Decimal(saved_record["points"]) == 5
 
     changed = client.patch(
         f"{url}/items/{item['id']}",
         json={"expected_version": 2, "default_points": "4"},
     )
     assert changed.status_code == 200, changed.text
-    assert changed.json()["items"][0]["default_points"] == "4"
+    assert Decimal(changed.json()["items"][0]["default_points"]) == 4
     records = {record["enrollment_id"]: record["points"] for record in changed.json()["records"]}
-    assert records == {ids[0]: "5", ids[1]: "3"}
+    assert {key: Decimal(value) for key, value in records.items()} == {ids[0]: 5, ids[1]: 3}
 
 
 def set_rules(client: TestClient, url: str, version: int, base: str | None = "70") -> dict:
@@ -541,3 +541,27 @@ def test_delete_project_rejects_stale_version_and_archived_class(scores, db_sess
     response = client.request("DELETE", f"{url}/items/{item_id}", json={"expected_version": 1})
     assert response.status_code == 409
     assert len(client.get(url).json()["records"]) == 2
+
+
+def test_edit_one_student_across_items_atomically(scores) -> None:
+    client, url, ids = scores
+    add_item(client, url)
+    book = add_item(client, url, 1, "LAB")
+    changes = [
+        dict(item_id=item["id"], points=str(index), note="已核对")
+        for index, item in enumerate(book["items"])
+    ]
+    body = dict(expected_version=2, enrollment_id=ids[0], records=changes)
+    path = url + "/student-records"
+    assert client.put(path, json={**body, "records": changes * 2}).status_code == 400
+    assert client.put(path, json={**body, "enrollment_id": "foreign"}).status_code == 404
+    bad = [changes[0], {**changes[1], "item_id": "foreign"}]
+    assert client.put(path, json={**body, "records": bad}).status_code == 404
+    assert client.get(url).json()["records"] == book["records"]
+    saved = client.put(path, json=body)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["version"] == 3
+    records = saved.json()["records"]
+    assert {Decimal(r["points"]) for r in records if r["enrollment_id"] == ids[0]} == {0, 1}
+    assert all(r["points"] is None for r in records if r["enrollment_id"] == ids[1])
+    assert client.put(path, json=body).status_code == 409

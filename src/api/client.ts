@@ -65,7 +65,8 @@ export class ApiClient {
     if (init.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
       headers.set('Content-Type', 'application/json');
     }
-    return this.fetcher(`${this.baseUrl}${path}`, {
+    const quick = this.accessToken?.startsWith('quick_') && path.startsWith('/student/');
+    return this.fetcher(`${this.baseUrl}${quick ? '/quick' : ''}${path}`, {
       ...init,
       headers,
       credentials: 'include',
@@ -86,7 +87,15 @@ export class ApiClient {
     return new ApiError(response.status, 'REQUEST_FAILED', '请求失败，请稍后重试');
   }
 
-  private async refresh() {
+  private async refresh(sentToken: string | null) {
+    // Temporary student sessions can never rotate into an account session.
+    if (sentToken?.startsWith('quick_') || this.accessToken?.startsWith('quick_')) {
+      if (this.accessToken === sentToken) {
+        this.setAccessToken(null);
+        this.onSession?.(null);
+      }
+      throw new ApiError(401, 'QUICK_EXPIRED', '学号快捷登录已结束');
+    }
     if (!this.refreshPromise) {
       this.refreshPromise = this.send('/auth/refresh', { method: 'POST' })
         .then(async (response) => {
@@ -109,9 +118,10 @@ export class ApiClient {
   }
 
   async request<T>(path: string, init: RequestInit = {}, retry = true): Promise<T> {
+    const sentToken = this.accessToken;
     const response = await this.send(path, init);
     if (response.status === 401 && retry && path !== '/auth/login' && path !== '/auth/refresh') {
-      await this.refresh();
+      await this.refresh(sentToken);
       return this.request<T>(path, init, false);
     }
     if (!response.ok) throw await this.toError(response);
@@ -119,11 +129,12 @@ export class ApiClient {
     return response.json() as Promise<T>;
   }
 
-  async download(path: string) {
-    let response = await this.send(path);
+  async download(path: string, init?: RequestInit) {
+    const sentToken = this.accessToken;
+    let response = await this.send(path, init);
     if (response.status === 401) {
-      await this.refresh();
-      response = await this.send(path);
+      await this.refresh(sentToken);
+      response = await this.send(path, init);
     }
     if (!response.ok) throw await this.toError(response);
     return {

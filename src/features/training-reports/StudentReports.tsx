@@ -6,11 +6,11 @@ import { ErrorState, LoadingState } from '../../components/AsyncState';
 import { ReportPhotoEditor } from './ReportPhotoEditor';
 import './student-reports.css';
 
-export function StudentReports({ classId }: { classId: string }) {
+export function StudentReports({ classId, activeTab = true }: { classId: string; activeTab?: boolean }) {
   const api = useApi();
   const { user } = useAuth();
   const key = ['student-reports', user?.id, classId];
-  const tasks = useQuery({ queryKey: key, queryFn: () => api.reports.list(classId, true), refetchInterval: 15000 });
+  const tasks = useQuery({ queryKey: key, enabled: activeTab, queryFn: () => api.reports.list(classId, true), refetchInterval: 15000 });
   const [selected, select] = useState('');
   const [busy, setBusy] = useState(false);
   const data = tasks.data;
@@ -30,8 +30,11 @@ export function StudentReports({ classId }: { classId: string }) {
             </option>)}
           </select>
         </label>
-        {active && <StudentTask key={active.id} classId={classId} task={active}
-          writable={data.writable && active.status === 'OPEN'} setBusy={setBusy} />}
+        {user?.quick_until && <p className="form-note">快捷登录可首次提交报告。查看或更新已交照片请使用密码登录。</p>}
+        {active && (user?.quick_until && active.version > 0
+          ? <p role="status">已提交 · 共 {active.page_count} 页</p>
+          : <StudentTask key={active.id} classId={classId} task={active}
+          writable={data.writable && active.status === 'OPEN'} setBusy={setBusy} />)}
       </>}
   </section>;
 }
@@ -42,18 +45,21 @@ function StudentTask({ classId, task, writable, setBusy }: {
   const api = useApi();
   const { user } = useAuth();
   const queries = useQueryClient();
+  const [quickSaved, setQuickSaved] = useState(false);
   const key = ['student-report-submission', user?.id, classId, task.id];
   const submission = useQuery({
     queryKey: key, queryFn: () => api.reports.submission(classId, task.id),
     refetchOnWindowFocus: false, refetchOnReconnect: false, gcTime: 0,
   });
+  if (quickSaved) return <p role="status">报告已提交</p>;
   if (submission.isPending) return <LoadingState label="正在读取报告…" />;
   if (submission.error) return <ErrorState message={submission.error.message} retry={() => void submission.refetch()} />;
   return <ReportPhotoEditor key={submission.data.version} classId={classId} taskId={task.id}
     submission={submission.data} writable={writable} setBusy={setBusy}
     onReload={() => { void submission.refetch(); void queries.invalidateQueries({ queryKey: ['student-reports', user?.id, classId] }); }}
     onSaved={result => {
-      queries.setQueryData(key, result);
+      if (user?.quick_until) setQuickSaved(true);
+      else queries.setQueryData(key, result);
       void queries.invalidateQueries({ queryKey: ['student-reports', user?.id, classId] });
     }} />;
 }

@@ -36,15 +36,18 @@ export function ContentForm({
     materials.find((item) => item.id === initial?.resource_id)?.id ?? '',
   );
   const [targets, setTargets] = useState(initial?.class_ids ?? [classId]);
-  const [file, setFile] = useState<File | null>(null);
-  const [remove, setRemove] = useState(false);
+  const [files, setFiles] = useState<File[]>([]);
+  const [removed, setRemoved] = useState<string[]>([]);
+  const existing = initial?.attachments ?? [];
+  const count = existing.length - removed.length + files.length;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!targets.length) return setError('请选择至少一个发布班级。');
-    if (file && file.size > 10 * 1024 * 1024) return setError('附件最大为 10 MB。');
+    if (count > 10) return setError('最多可附 10 个文件。');
+    if (files.some(file => !file.size || file.size > 10 * 1024 * 1024)) return setError('每个附件须非空且不超过 10 MB。');
     if (assignment && (!deadline || !Number.isFinite(Date.parse(deadline)))) {
       return setError('请选择有效的截止时间。');
     }
@@ -57,12 +60,12 @@ export function ContentForm({
       submission_method: assignment ? method.trim() : null,
       resource_id: assignment ? resource || null : null,
       class_ids: targets,
-      remove_attachment: remove && !file,
+      remove_ids: removed,
     };
     setSaving(true);
     setError('');
     try {
-      await api.teachingContent.save(classId, initial?.id, input, file);
+      await api.teachingContent.save(classId, initial?.id, input, files);
       onSaved();
     } catch (reason) {
       setError((reason as Error).message);
@@ -98,11 +101,25 @@ export function ContentForm({
         <textarea required={assignment} rows={4} maxLength={10000} value={description} onChange={(e) => setDescription(e.target.value)} />
       </label>
       <label className="field"><span>链接（可选）</span><input type="url" maxLength={2048} value={url} onChange={(e) => setUrl(e.target.value)} /></label>
-      <label className="field"><span>附件（可选，最大 10 MB）</span><input type="file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></label>
-      {initial?.attachment_name && <p><label>
-        <input type="checkbox" checked={remove && !file} disabled={Boolean(file)} onChange={(e) => setRemove(e.target.checked)} />
-        移除现有附件 {initial.attachment_name}
-      </label></p>}
+      <label className="field"><span>附件（可多选，每个最大 10 MB，已选 {count}/10）</span>
+        <input type="file" multiple disabled={saving} onChange={e => {
+          const added = Array.from(e.target.files ?? []);
+          setFiles(current => [...current, ...added]);
+          e.target.value = '';
+        }} />
+      </label>
+      {existing.map(file => <div className="attachment-row" key={file.id}>
+        {removed.includes(file.id) ? <del>{file.name}</del> : <span>{file.name}</span>}
+        <button type="button" className="btn btn-ghost btn-sm" disabled={saving}
+          onClick={() => setRemoved(ids => ids.includes(file.id) ? ids.filter(id => id !== file.id) : [...ids, file.id])}>
+          {removed.includes(file.id) ? '撤销移除' : '移除'}
+        </button>
+      </div>)}
+      {files.map((file, i) => <div className="attachment-row" key={i}>
+        <span>{file.name} · {Math.ceil(file.size / 1024)} KB</span>
+        <button type="button" className="btn btn-ghost btn-sm" disabled={saving}
+          onClick={() => setFiles(current => current.filter((_, index) => index !== i))}>移除</button>
+      </div>)}
       {!assignment && <fieldset className="policy">
         <legend>发布班级</legend>
         {classes.filter((group) => group.status === 'ACTIVE' || initial?.class_ids.includes(group.id)).map((group) => (

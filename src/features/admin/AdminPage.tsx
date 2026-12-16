@@ -1,3 +1,4 @@
+import { QuickWindowControl } from '../auth/QuickAccess';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Copy,
@@ -156,6 +157,7 @@ export function AdminPage() {
         <button type="button" className={`btn ${isStudentList ? 'btn-secondary' : 'btn-primary'}`} aria-pressed={!isStudentList} onClick={() => updateParam('role', 'TEACHER')}>教师账号</button>
         <button type="button" className={`btn ${isStudentList ? 'btn-primary' : 'btn-secondary'}`} aria-pressed={isStudentList} onClick={() => updateParam('role', 'STUDENT')}>学生账号</button>
       </div>
+      {isStudentList && <QuickWindowControl />}
       <div className="metrics-grid admin-summary" aria-label={listParams.role === 'STUDENT' ? '学生账号统计' : '教师账号统计'}>
         <article className="metric" aria-label={listParams.role === 'STUDENT' ? '学生账号总数' : '教师账号总数'}><UserRound aria-hidden="true" /><span>账号总数</span><strong>{allCount.data?.total ?? '-'}</strong></article>
         <article className="metric" aria-label={listParams.role === 'STUDENT' ? '启用学生数' : '启用教师数'}><UserCheck aria-hidden="true" /><span>已启用</span><strong>{activeCount.data?.total ?? '-'}</strong></article>

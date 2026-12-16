@@ -18,6 +18,7 @@ async function waitForServer() {
 
 function createFixtures(role = 'TEACHER') {
   const user = { id: 'user-1', username: role === 'ADMIN' ? 'admin' : 'teacher01', display_name: role === 'ADMIN' ? '系统管理员' : '王老师', role, status: 'ACTIVE', must_change_password: false, last_login_at: null, created_at: '2026-09-01T00:00:00Z', updated_at: '2026-09-01T00:00:00Z' };
+  if (role === 'STUDENT') Object.assign(user, { display_name: '张敏', username: '20260001' });
   const teachers = role === 'ADMIN' ? [{ id: 'teacher-1', username: 'wang01', display_name: '王老师', role: 'TEACHER', status: 'ACTIVE', must_change_password: true, last_login_at: null, created_at: '2026-09-01T00:00:00Z', updated_at: '2026-09-01T00:00:00Z' }] : [];
   const courses = [{ id: 'course-1', name: '产品设计方法', code: 'PD204', term: '2026 秋季学期', status: 'ACTIVE', classes: [{ id: 'class-1', name: '2024 级 2 班', status: 'ACTIVE', active_student_count: 2 }], created_at: '2026-09-01T00:00:00Z', updated_at: '2026-09-01T00:00:00Z' }];
   const roster = [
@@ -39,13 +40,57 @@ function createFixtures(role = 'TEACHER') {
   return { user, teachers, courses, roster, records, session, requests, summary, scores: createScoreFixture(courses[0], roster), get authenticated() { return authenticated; }, login() { authenticated = true; }, logout() { authenticated = false; } };
 }
 
+let quickEnd = null;
 async function installApi(page, data) {
   await page.route('**/api/v1/**', async (route) => {
-    const request = route.request(); const url = new URL(request.url()); const endpoint = url.pathname; const method = request.method();
+    const request = route.request(); const url = new URL(request.url()); let endpoint = url.pathname; const method = request.method();
     data.requests.push(`${method} ${endpoint}`);
     const json = (body, status = 200, headers = {}) => route.fulfill({ status, contentType: 'application/json', headers, body: JSON.stringify(body) });
     const error = (code, message, status = 400) => json({ code, message, details: {}, request_id: 'browser-request' }, status);
+    if (endpoint === '/api/v1/quick/window') {
+      if (method === 'PUT') {
+        const minutes = request.postDataJSON().minutes;
+        quickEnd = minutes ? new Date(Date.now() + minutes * 60000).toISOString() : null;
+      }
+      return json({ ends_at: quickEnd });
+    }
+    const quickUser = { id: 'quick:1', display_name: '张敏', username: '001', quick_until: quickEnd };
+    if (endpoint === '/api/v1/quick/login') {
+      assert.deepEqual(request.postDataJSON(), { student_number: '001', name: '张敏' });
+      return json({ access_token: 'quick_test', user: quickUser });
+    }
+    if (endpoint === '/api/v1/quick/me') return json(quickUser);
+    if (endpoint.startsWith('/api/v1/quick/student/')) {
+      assert.equal(request.headers().authorization, 'Bearer quick_test');
+      if (!quickEnd) return error('QUICK_EXPIRED', '快捷登录已结束', 401);
+      endpoint = endpoint.replace('/quick/student/', '/student/');
+    }
     if (await handleScoreRequest({ route, endpoint, method, url, book: data.scores, json, error })) return;
+    if (endpoint === '/api/v1/classes/class-1/teaching-content' && method === 'GET') {
+      return json({ course_name: '设计', classes: [{ id: 'class-1', name: '一班', status: 'ACTIVE' }], items: [], share_token: data.shareToken ?? null });
+    }
+    if (endpoint === '/api/v1/classes/class-1/teaching-share' && method === 'PUT') {
+      data.shareToken = 'a'.repeat(48);
+      return json({ token: data.shareToken });
+    }
+    if (endpoint === '/api/v1/classes/class-1/teaching-share' && method === 'DELETE') {
+      data.shareToken = null;
+      return route.fulfill({ status: 204 });
+    }
+    if (endpoint === '/api/v1/tts/speak') return route.fulfill({ status: 204 });
+    if (endpoint === '/api/v1/learn' && method === 'POST') {
+      assert.equal(request.postDataJSON().token, 'a'.repeat(48));
+      return json({ course_name: '产品设计方法', class_name: '2024 级 2 班', items: [
+        { id: 'a', title: '产品调研', kind: 'ASSIGNMENT', description: '完成调研提纲', resource_id: 'm', attachments: [] },
+        { id: 'm', title: '访谈模板', chapter: '第一章', kind: 'MATERIAL', attachments: [
+          { id: '1', name: '讲义.pdf' }, { id: '2', name: '访谈提纲及产品调研资料整理表格-课程作业模板.docx' },
+        ] },
+      ] });
+    }
+    if (endpoint === '/api/v1/learn/m/2' && method === 'POST') {
+      assert.equal(request.postDataJSON().token, 'a'.repeat(48));
+      return route.fulfill({ status: 200, headers: { 'Content-Disposition': 'attachment; filename="template.docx"' }, body: 'test' });
+    }
     data.registrations ??= [];
     if (endpoint === '/api/v1/auth/student-registration/classes') return json({ items: [{ id: 'class-1', name: '一班', course_name: '设计', term: '2026' }] });
     if (endpoint === '/api/v1/auth/student-register') {
@@ -167,6 +212,34 @@ async function run() {
       candidate.on('pageerror', (error) => errors.push(error.message));
     };
 
+    const publisher = await browser.newPage();
+    const publisherData = createFixtures();
+    publisherData.login();
+    watchPage(publisher);
+    await installApi(publisher, publisherData);
+    await publisher.goto(baseUrl + '/classes/class-1/teaching-content');
+    await publisher.getByRole('button', { name: '生成学习链接' }).click();
+    const learningLink = await publisher.getByLabel('本班学习链接').inputValue();
+    assert.equal(learningLink, baseUrl + '/learn#' + 'a'.repeat(48));
+    const guest = await browser.newPage({ viewport: { width: 320, height: 650 } });
+    watchPage(guest);
+    const guestData = createFixtures('STUDENT');
+    await installApi(guest, guestData);
+    await guest.goto(learningLink);
+    await guest.getByRole('button', { name: '访谈模板' }).click();
+    await guest.getByRole('button', { name: '下载 讲义.pdf' }).waitFor();
+    assert.equal(await guest.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'guest mobile overflow');
+    const guestDownload = guest.waitForEvent('download');
+    await guest.getByRole('button', { name: /下载 访谈/ }).click();
+    assert.equal((await guestDownload).suggestedFilename(), 'template.docx');
+    assert.equal(guestData.requests.some(r => r.includes('/student/')), false);
+    await guest.close();
+    publisher.once('dialog', dialog => dialog.accept());
+    await publisher.getByRole('button', { name: '关闭分享' }).click();
+    await publisher.getByRole('button', { name: '生成学习链接' }).waitFor();
+    assert.equal(publisherData.shareToken, null);
+    await publisher.close();
+
     const signupPage = await browser.newPage({ viewport: { width: 375, height: 812 } });
     watchPage(signupPage);
     const signupData = createFixtures('STUDENT'); signupData.registrations = [];
@@ -197,17 +270,19 @@ async function run() {
     await signupPage.getByText(/核对身份后领取临时密码/).waitFor();
     await signupPage.getByLabel('学号 / 账号', { exact: true }).fill('009'); await signupPage.getByLabel('密码', { exact: true }).fill('Student-password-123');
     await signupPage.getByRole('button', { name: '登录', exact: true }).click(); await signupPage.getByRole('heading', { name: '我的课程' }).waitFor();
-    const coursePicker = signupPage.getByLabel('课程班级');
+    const coursePicker = signupPage.getByRole('button', { name: /绘图.*李老师/ });
     await coursePicker.waitFor();
-    assert.equal(await coursePicker.inputValue(), '');
+    assert.equal(await signupPage.getByRole('button', {name: /设计.*王老师/}).count(), 1);
     assert.equal(signupData.requests.some((request) => request.startsWith('GET /api/v1/student/classes/')), false);
-    await coursePicker.selectOption({ label: '绘图 · 一班 · 2026 · 李老师' });
+    await signupPage.screenshot({ path: path.join(root, '.superpowers', 'student-courses.png') });
+    await coursePicker.click();
+    await signupPage.getByRole('button', { name: '考勤成绩' }).click();
     await signupPage.getByText('老师暂未开放考勤查看').waitFor();
     assert.equal(signupData.requests.includes('GET /api/v1/student/classes/class-2'), true);
     assert.equal(signupData.requests.includes('GET /api/v1/student/classes/class-1'), false);
     await signupPage.reload();
     await signupPage.getByText('老师暂未开放考勤查看').waitFor();
-    assert.equal(await coursePicker.inputValue(), 'class-2');
+    assert.equal(new URL(signupPage.url()).searchParams.get('class'), 'class-2');
     await signupPage.close(); await registrationTeacherPage.close();
     const studentPage = await browser.newPage({ viewport: { width: 375, height: 812 } });
     watchPage(studentPage);
@@ -215,15 +290,21 @@ async function run() {
     await installApi(studentPage, studentData); await studentPage.goto(`${baseUrl}/scores`);
     await studentPage.getByRole('heading', { name: '我的课程' }).waitFor();
     assert.equal(new URL(studentPage.url()).pathname, '/student');
-    await studentPage.getByLabel('课程班级').selectOption('class-1');
+    await studentPage.getByRole('button', { name: /设计.*王老师/ }).click();
+    await studentPage.getByRole('button', { name: '实训报告' }).click();
     await studentPage.getByLabel('实训任务').selectOption('practice');
+    await studentPage.getByText('尚未提交报告').waitFor();
+    await studentPage.screenshot({ path: path.join(root, '.superpowers', 'student-reports.png') });
     await studentPage.getByLabel('选择照片').setInputFiles([
       { name: 'first.png', mimeType: 'image/png', buffer: reportPhoto },
       { name: 'second.png', mimeType: 'image/png', buffer: reportPhoto },
     ]);
+    await studentPage.getByRole('button', { name: '课程资料' }).click();
+    await studentPage.getByRole('button', { name: '实训报告' }).click();
     await studentPage.getByRole('button', { name: '前移第 2 页' }).click();
     await studentPage.getByRole('button', { name: '提交报告' }).click();
     await studentPage.getByText(/已提交 · 共 2 页/).waitFor();
+    await studentPage.getByRole('button', { name: '考勤成绩' }).click();
     await studentPage.getByText('老师暂未开放考勤查看').waitFor();
     await studentPage.getByText('老师暂未开放平时分查看').waitFor();
     studentData.visibility = { attendance_visible: true, score_visibility: 'TOTAL' };
@@ -263,6 +344,45 @@ async function run() {
     await adminPage.getByRole('heading', { name: '教师账号' }).waitFor();
     assert.equal(new URL(adminPage.url()).pathname, '/admin');
     assert.equal(adminFixtures.requests.filter((request) => request === 'POST /api/v1/auth/login').length, 1);
+    await adminPage.getByRole('button', { name: '学生账号', exact: true }).click();
+    await adminPage.getByRole('spinbutton', { name: /开放时长/ }).fill('45');
+    adminPage.once('dialog', dialog => dialog.accept());
+    await adminPage.getByRole('button', { name: '限时开启' }).click();
+    await adminPage.getByRole('button', { name: /立即关闭/ }).waitFor();
+    await adminPage.screenshot({ path: path.join(root, '.superpowers', 'quick-admin.png') });
+    const quickPage = await browser.newPage({ viewport: { width: 360, height: 760 } });
+    const quickData = createFixtures('STUDENT');
+    quickData.visibility = { attendance_visible: true, score_visibility: 'HIDDEN' };
+    await installApi(quickPage, quickData);
+    await quickPage.goto(baseUrl + '/login');
+    await quickPage.getByRole('button', { name: '学号快捷登录' }).click();
+    await quickPage.getByLabel('学号', { exact: true }).fill('001');
+    await quickPage.getByLabel('姓名', { exact: true }).fill('张敏');
+    await quickPage.screenshot({ path: path.join(root, '.superpowers', 'quick-login.png') });
+    assert.equal(await quickPage.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    await quickPage.getByRole('button', { name: '进入我的课程' }).click();
+    await quickPage.getByRole('button', { name: /设计.*王老师/ }).click();
+    await quickPage.getByRole('button', { name: '我的考勤' }).click();
+    await quickPage.getByRole('cell', { name: '出勤' }).waitFor();
+    assert.equal(await quickPage.getByText('本人平时分').count(), 0);
+    await quickPage.reload();
+    await quickPage.getByRole('cell', { name: '出勤' }).waitFor();
+    await quickPage.getByRole('button', { name: '实训报告' }).click();
+    await quickPage.getByLabel('实训任务').selectOption('practice');
+    await quickPage.getByLabel('选择照片').setInputFiles([
+      { name: 'second.png', mimeType: 'image/png', buffer: reportPhoto },
+      { name: 'first.png', mimeType: 'image/png', buffer: reportPhoto },
+    ]);
+    await quickPage.getByRole('button', { name: '提交报告' }).click();
+    await quickPage.getByText('已提交 · 共 2 页', { exact: true }).waitFor();
+    assert.equal(await quickPage.getByRole('button', { name: '更新报告' }).count(), 0);
+    await adminPage.getByRole('button', { name: /立即关闭/ }).click();
+    await adminPage.getByRole('button', { name: '限时开启' }).waitFor();
+    await quickPage.getByRole('button', { name: '刷新数据' }).click();
+    await quickPage.getByRole('heading', { name: '登录课点' }).waitFor();
+    assert.equal(await quickPage.getByRole('button', { name: '学号快捷登录' }).count(), 0);
+    await quickPage.close();
+    await adminPage.getByRole('button', { name: '教师账号', exact: true }).click();
     await adminPage.getByRole('button', { name: '创建教师' }).click();
     await adminPage.getByLabel('教师姓名').fill('李老师'); await adminPage.getByLabel('用户名').fill('Li02'); await adminPage.getByRole('button', { name: '确认创建' }).click();
     await adminPage.getByRole('heading', { name: '一次性登录凭据' }).waitFor();
@@ -407,6 +527,14 @@ async function run() {
     await recordsResponse;
     assert.equal(fixtures.scores.records.find((record) => record.enrollment_id === 'e1').points, '0.5');
     assert.equal(fixtures.scores.records.find((record) => record.enrollment_id === 'e2').points, '0');
+    await page.getByRole('button', { name: '张敏', exact: true }).click();
+    const point = page.getByLabel('作业 1 · 需求分析积分');
+    assert.equal(await point.inputValue(), '0.5');
+    await point.fill('2');
+    await page.getByRole('button', { name: '保存 1 项修改' }).click();
+    await page.getByText('张敏的 1 项积分已保存').waitFor();
+    assert.equal(fixtures.scores.records.find(row => row.enrollment_id === 'e1').points, '2');
+    assert.equal(fixtures.scores.records.find(row => row.enrollment_id === 'e2').points, '0');
     await page.getByRole('button', { name: '基础分与换算', exact: true }).click();
     await page.getByLabel('基础分', { exact: true }).fill('80');
     for (const label of ['作业', '课堂表现', '上机实验表现', '其他']) {
@@ -424,8 +552,12 @@ async function run() {
     assert.equal((await scoresDownload).suggestedFilename(), 'scores.csv');
     for (const width of [1440, 390, 320]) {
       await page.setViewportSize({ width, height: 900 });
-      for (const tab of ['项目积分录入', '基础分与换算', '平时成绩汇总']) {
+      for (const tab of ['项目积分录入', '按学生录入', '基础分与换算', '平时成绩汇总']) {
         await page.getByRole('button', { name: tab, exact: true }).click();
+        if (tab === '按学生录入') {
+          await page.getByRole('button', { name: /张敏.*20260001/ }).click();
+          await page.locator('.student-score-row').first().waitFor();
+        }
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `scores ${tab} at ${width}px overflow`);
       }
       if (width !== 320) await page.screenshot({ path: path.join(root, '.superpowers', `scores-${width}.png`), fullPage: true });

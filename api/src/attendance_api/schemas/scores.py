@@ -91,6 +91,25 @@ class SetScoreRecordsRequest(ApiModel):
         return value
 
 
+class StudentScoreInput(ApiModel):
+    item_id: str = Field(min_length=1, max_length=36)
+    points: ScoreDecimal | None
+    note: str = Field(default="", max_length=500)
+
+
+class SetStudentScoresRequest(ApiModel):
+    expected_version: int = Field(ge=0)
+    enrollment_id: str = Field(min_length=1, max_length=36)
+    records: list[StudentScoreInput] = Field(min_length=1, max_length=5000)
+
+    @field_validator("records")
+    @classmethod
+    def no_duplicates(cls, value: list[StudentScoreInput]) -> list[StudentScoreInput]:
+        if len({row.item_id for row in value}) != len(value):
+            raise ValueError("duplicate item in batch")
+        return value
+
+
 class ScoreItem(ApiModel):
     id: str
     category: ScoreCategory

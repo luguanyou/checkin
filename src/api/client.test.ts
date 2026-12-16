@@ -97,3 +97,16 @@ describe('parseDownloadFilename', () => {
     expect(parseDownloadFilename('attachment; filename="../report.csv"')).toBe('report.csv');
   });
 });
+
+it('keeps expired quick sessions separate from password refresh even on concurrent failures', async () => {
+  const fetcher = vi.fn(async (_input: RequestInfo | URL) => new Response(null, { status: 401 }));
+  const onSession = vi.fn();
+  const client = new ApiClient({ fetcher, onSession });
+  client.setAccessToken('quick_test');
+  const requests = await Promise.allSettled([
+    client.request('/student/classes'), client.download('/student/classes/c/teaching-content/i/attachment'),
+  ]);
+  expect(requests.every(result => result.status === 'rejected')).toBe(true);
+  expect(fetcher.mock.calls.every(([url]) => String(url).includes('/quick/student/'))).toBe(true);
+  expect(onSession).toHaveBeenCalledExactlyOnceWith(null);
+});

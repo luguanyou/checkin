@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -6,11 +7,11 @@ import { ToastProvider } from '../../components/ToastProvider';
 import { LoginPage } from './LoginPage';
 
 const { login } = vi.hoisted(() => ({ login: vi.fn() }));
-vi.mock('../../app/auth', () => ({ useAuth: () => ({ login }) }));
+vi.mock('../../app/auth', () => ({ useAuth: () => ({ login }), useApi: () => ({ auth: { quickWindow: async () => ({ ends_at: null }) } }) }));
 const key = 'kaoqing:remember-password';
 beforeEach(() => { localStorage.clear(); login.mockReset().mockResolvedValue({}); });
 afterEach(() => { vi.restoreAllMocks(); localStorage.clear(); });
-function showLogin() { return render(<MemoryRouter><ToastProvider><LoginPage /></ToastProvider></MemoryRouter>); }
+function showLogin() { return render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><ToastProvider><LoginPage /></ToastProvider></MemoryRouter></QueryClientProvider>); }
 async function enterCredentials() {
   await userEvent.type(screen.getByLabelText('学号 / 账号'), 'teacher');
   await userEvent.type(screen.getByLabelText('密码'), 'saved-password');

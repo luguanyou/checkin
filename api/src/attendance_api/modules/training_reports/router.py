@@ -9,8 +9,10 @@ from sqlalchemy.orm import Session
 from attendance_api.db import get_db
 from attendance_api.errors import ApiError
 from attendance_api.models import ClassGroup, Course, Enrollment, Student, User
+from attendance_api.models.quick import QuickSession
 from attendance_api.models.training_reports import ReportPage, ReportSubmission, ReportTask
 from attendance_api.modules.auth.dependencies import require_password_changed, require_teacher
+from attendance_api.modules.auth.quick import check_session
 from attendance_api.modules.courses.service import get_owned_class_group
 from attendance_api.modules.portal.router import no_cache, require_student
 from attendance_api.modules.portal.service import get_enrolled_class
@@ -32,7 +34,7 @@ router = APIRouter(
 )
 DB = Annotated[Session, Depends(get_db)]
 Teacher = Annotated[User, Depends(require_teacher)]
-Learner = Annotated[User, Depends(require_student)]
+Learner = Annotated[User | QuickSession, Depends(require_student)]
 CLASS = "/classes/{class_id}/reports"
 MY = "/student" + CLASS
 PRESET = (
@@ -261,6 +263,9 @@ def submit(
     enrollment_id, course_id, student_id = enrollment.id, course.id, user.student_id
     uploads = files or []
     payload = parse_manifest(manifest, len(uploads))
+    quick_hash = user.token_hash if isinstance(user, QuickSession) else None
+    if quick_hash and payload.version != 0:
+        raise ApiError(403, "PASSWORD_REQUIRED", "更新已交报告请使用密码登录")
     # Release the read transaction while decoding photos. Revalidate in the write transaction.
     db.rollback()
     with prepared_images(uploads) as paths:
@@ -278,6 +283,8 @@ def submit(
             or current.status != "ACTIVE"
         ):
             raise not_found()
+        if quick_hash:
+            check_session(db, quick_hash, lock=True)
         return replace_submission(db, task_id, current.id, payload, paths)
 
 

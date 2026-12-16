@@ -6,6 +6,7 @@ import { useApi } from '../../app/auth';
 import { ErrorState, LoadingState } from '../../components/AsyncState';
 import { Dialog } from '../../components/Dialog';
 import { useToast } from '../../components/ToastProvider';
+import { ShareControl } from './ShareControl';
 import { ContentForm } from './ContentForm';
 import { ContentList } from './ContentList';
 
@@ -49,6 +50,7 @@ function TeachingContentEditor({ classId }: { classId: string }) {
       <Link className="btn btn-secondary" to="/courses">返回课程班级</Link>
     </header>
     {query.isPending ? <LoadingState /> : query.error ? <ErrorState message={query.error.message} retry={() => void query.refetch()} /> : data && <>
+      <ShareControl classId={classId} token={data.share_token} />
       <section className="panel teaching-panel">
         <header><h2>作业</h2><button className="btn btn-primary btn-sm" onClick={() => setEditing({ kind: 'ASSIGNMENT' })}>布置作业</button></header>
         <ContentList classId={classId} items={data.items} kind="ASSIGNMENT" actions={actions} />

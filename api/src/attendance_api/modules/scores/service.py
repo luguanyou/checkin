@@ -212,6 +212,7 @@ ScoreMutation = (
     | schema.CreateScoreItemRequest
     | schema.UpdateScoreItemRequest
     | schema.SetScoreRecordsRequest
+    | schema.SetStudentScoresRequest
     | schema.DeleteScoreItemRequest
 )
 
@@ -254,6 +255,33 @@ def mutate_book(
                 "SCORE_SETTINGS_UPDATED",
                 before,
                 _settings_response(settings).model_dump(mode="json"),
+            )
+        elif isinstance(payload, schema.SetStudentScoresRequest):
+            item_ids = {change.item_id for change in payload.records}
+            found = set(
+                db.scalars(
+                    select(ScoreItem.id)
+                    .where(ScoreItem.class_group_id == class_group_id, ScoreItem.id.in_(item_ids))
+                    .with_for_update()
+                )
+            )
+            if found != item_ids:
+                raise ApiError(404, "RESOURCE_NOT_FOUND", "评分项目不存在于当前班级")
+            _save_records(
+                db,
+                class_group_id,
+                [
+                    (
+                        change.item_id,
+                        schema.ScoreRecordInput(
+                            enrollment_id=payload.enrollment_id,
+                            points=change.points,
+                            note=change.note,
+                        ),
+                    )
+                    for change in payload.records
+                ],
+                audit,
             )
         elif isinstance(payload, schema.CreateScoreItemRequest):
             created_item = ScoreItem(
@@ -311,7 +339,9 @@ def mutate_book(
                 db.delete(item)
                 audit("SCORE_ITEM_DELETED", before, {"item_id": item.id, "deleted": True})
             else:
-                _save_records(db, class_group_id, item, payload, audit)
+                _save_records(
+                    db, class_group_id, [(item.id, row) for row in payload.records], audit
+                )
         db.flush()
         transaction.commit()
         db.commit()
@@ -329,11 +359,11 @@ def mutate_book(
 def _save_records(
     db: Session,
     class_group_id: str,
-    item: ScoreItem,
-    payload: schema.SetScoreRecordsRequest,
+    changes: list[tuple[str, schema.ScoreRecordInput]],
     audit: "AuditCallback",
 ) -> None:
-    enrollment_ids = [record.enrollment_id for record in payload.records]
+    enrollment_ids = {row.enrollment_id for _, row in changes}
+    item_ids = {key for key, _ in changes}
     enrollments = list(
         db.scalars(
             select(Enrollment)
@@ -347,19 +377,19 @@ def _save_records(
     if any(enrollment.status != "ACTIVE" for enrollment in enrollments):
         raise ApiError(409, "RESOURCE_STATE_CONFLICT", "已移除学生的历史成绩只读")
     existing = {
-        record.enrollment_id: record
+        (record.item_id, record.enrollment_id): record
         for record in db.scalars(
             select(ScoreRecord)
-            .where(ScoreRecord.item_id == item.id, ScoreRecord.enrollment_id.in_(enrollment_ids))
+            .where(ScoreRecord.item_id.in_(item_ids), ScoreRecord.enrollment_id.in_(enrollment_ids))
             .with_for_update()
             .execution_options(populate_existing=True)
         )
     }
-    for change in payload.records:
-        record = existing.get(change.enrollment_id)
+    for item_id, change in changes:
+        record = existing.get((item_id, change.enrollment_id))
         before = _record_response(record).model_dump(mode="json") if record else None
         if record is None:
-            record = ScoreRecord(item_id=item.id, enrollment_id=change.enrollment_id)
+            record = ScoreRecord(item_id=item_id, enrollment_id=change.enrollment_id)
             db.add(record)
         record.points = change.points
         record.note = change.note

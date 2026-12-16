@@ -25,6 +25,7 @@ from attendance_api.middleware.request_id import add_request_id
 from attendance_api.modules.attendance.router import classes_router as attendance_classes_router
 from attendance_api.modules.attendance.router import records_router
 from attendance_api.modules.attendance.router import router as attendance_router
+from attendance_api.modules.auth.quick_routes import router as quick_router
 from attendance_api.modules.auth.router import router as auth_router
 from attendance_api.modules.courses.router import classes_router
 from attendance_api.modules.courses.router import router as courses_router
@@ -37,6 +38,7 @@ from attendance_api.modules.rosters.router import enrollments_router
 from attendance_api.modules.rosters.router import router as rosters_router
 from attendance_api.modules.scores.router import router as scores_router
 from attendance_api.modules.teaching_content.router import router as teaching_content_router
+from attendance_api.modules.teaching_content.router import shared_router
 from attendance_api.modules.training_reports.archive import router as report_archive_router
 from attendance_api.modules.training_reports.router import router as training_reports_router
 from attendance_api.modules.tts.router import router as tts_router
@@ -114,6 +116,7 @@ def create_app() -> FastAPI:
     app.include_router(health_router)
     app.include_router(report_archive_router)
     app.include_router(auth_router)
+    app.include_router(quick_router)
     app.include_router(users_router)
     app.include_router(courses_router)
     app.include_router(classes_router)
@@ -130,6 +133,7 @@ def create_app() -> FastAPI:
     app.include_router(monitors_router)
     app.include_router(registrations_router)
     app.include_router(teaching_content_router)
+    app.include_router(shared_router)
     app.include_router(training_reports_router)
     return app
 

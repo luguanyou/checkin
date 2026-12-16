@@ -1,0 +1,10 @@
+.quick-tabs { display:grid; grid-template-columns:1fr 1.2fr; gap:4px; margin:16px 0; padding:4px; background:var(--surface-strong); border-radius:10px; }
+.quick-tabs .btn { min-height:44px; padding:0 4px; background:transparent; color:var(--brand); font-size:14px; border:0; }
+.quick-tabs .btn[aria-pressed=true] { color:white; background:var(--brand); }
+.quick-control { margin:0 0 18px; padding:18px; }
+.quick-control h2 { margin:0; font-size:18px; }
+.quick-control p { margin:12px 0; font-size:14px; line-height:1.7; }
+.quick-control input { width:90px; border:1px solid var(--border-strong); border-radius:6px; min-height:44px; padding:8px; }
+.quick-control .status { white-space:normal; }
+.quick-notice { display:flex; align-items:center; gap:6px; color:var(--present); background:var(--brand-soft); padding:10px; border-radius:8px; font-size:13px; }
+@media(max-width:480px) { .auth-page .auth-panel { min-width:0; padding:20px; } }

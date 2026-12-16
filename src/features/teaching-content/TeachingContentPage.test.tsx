@@ -36,6 +36,8 @@ it.each([false, true])('publishes with the selected class scope (multi-class=%s)
   expect(dialog.getByRole('checkbox', { name: '一班' })).toBeChecked();
   expect(dialog.getByRole('checkbox', { name: '二班' })).not.toBeChecked();
   if (multi) await user.click(dialog.getByRole('checkbox', { name: '二班' }));
+  const files = [new File(['a'], 'a.pdf'), new File(['b'], 'b.docx')];
+  await user.upload(dialog.getByLabelText(/附件/), files);
   await user.type(dialog.getByLabelText('标题'), '第 3 章扩展练习');
   await user.selectOptions(dialog.getByLabelText('资料类型'), 'SELF_STUDY');
   await user.type(dialog.getByLabelText('学习说明'), '先读示例，再做练习');
@@ -45,5 +47,5 @@ it.each([false, true])('publishes with the selected class scope (multi-class=%s)
     category: 'SELF_STUDY',
     title: '第 3 章扩展练习',
     class_ids: multi ? ['c1', 'c2'] : ['c1'],
-  }), null));
+  }), files));
 });

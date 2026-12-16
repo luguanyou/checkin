@@ -12,7 +12,7 @@ export interface TeachingContent {
   due_at: string | null;
   submission_method: string | null;
   resource_id: string | null;
-  attachment_name: string | null;
+  attachments: { id: string; name: string }[];
 }
 
 export interface TeacherTeachingContent extends TeachingContent {
@@ -26,11 +26,12 @@ export interface PublicationClass {
 }
 
 export interface TeacherTeachingContentList {
+  share_token: string | null;
   course_name: string;
   classes: PublicationClass[];
   items: TeacherTeachingContent[];
 }
 
-export type TeachingContentInput = Omit<TeacherTeachingContent, 'id' | 'attachment_name'> & {
-  remove_attachment: boolean;
+export type TeachingContentInput = Omit<TeacherTeachingContent, 'id' | 'attachments'> & {
+  remove_ids: string[];
 };

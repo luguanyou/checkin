@@ -1,3 +1,4 @@
+import secrets
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 from urllib.parse import quote
@@ -10,6 +11,8 @@ from sqlalchemy.orm import Session
 from attendance_api.db import get_db
 from attendance_api.errors import ApiError
 from attendance_api.models import ClassGroup, Course, TeachingContent, TeachingPublication, User
+from attendance_api.models.quick import QuickSession
+from attendance_api.models.teaching_content import TeachingAttachment, TeachingShare
 from attendance_api.modules.auth.dependencies import require_password_changed, require_teacher
 from attendance_api.modules.courses.service import get_owned_class_group
 from attendance_api.modules.portal.router import no_cache, require_student
@@ -23,7 +26,7 @@ router = APIRouter(
 )
 DB = Annotated[Session, Depends(get_db)]
 Teacher = Annotated[User, Depends(require_teacher)]
-Student = Annotated[User, Depends(require_student)]
+Student = Annotated[User | QuickSession, Depends(require_student)]
 MAX_ATTACHMENT = 10 * 1024 * 1024
 
 
@@ -41,6 +44,12 @@ class ContentInput(ApiModel):
     resource_id: str | None = Field(default=None, max_length=36)
     class_ids: list[Annotated[str, Field(min_length=1, max_length=36)]] = Field(min_length=1)
     remove_attachment: bool = False
+    remove_ids: list[str] = Field(default_factory=list, max_length=10)
+
+
+class AttachmentView(ApiModel):
+    id: str
+    name: str
 
 
 class ContentView(ApiModel):
@@ -55,6 +64,7 @@ class ContentView(ApiModel):
     submission_method: str | None
     resource_id: str | None
     attachment_name: str | None
+    attachments: list[AttachmentView]
 
 
 class TeacherContentView(ContentView):
@@ -72,6 +82,7 @@ class PublicationClass(ApiModel):
 
 
 class TeacherContentList(ApiModel):
+    share_token: str | None
     course_name: str
     classes: list[PublicationClass]
     items: list[TeacherContentView]
@@ -161,6 +172,7 @@ def save_item(
     group: ClassGroup,
     payload: str,
     file: UploadFile | None,
+    files: list[UploadFile] | None,
     item: TeachingContent | None = None,
 ) -> TeacherContentView:
     try:
@@ -189,18 +201,28 @@ def save_item(
         raise invalid("只能发布到本课程的有效班级")
     if item and item.kind != data.kind:
         raise invalid("发布后无法切换内容类型")
-    if file and data.remove_attachment:
-        raise invalid("请选择保留、替换或移除附件")
+    # Older clients use "file" to replace a single attachment.
+    previous_files = item.attachments if item else []
+    if (file or data.remove_attachment) and (
+        files or data.remove_ids or (file and data.remove_attachment) or len(previous_files) > 1
+    ):
+        raise invalid("请使用多附件编辑功能")
+    removed_ids = set(data.remove_ids)
+    if removed_ids - {f.id for f in previous_files}:
+        raise invalid("附件已变动，请刷新后重新编辑")
+    kept = (
+        []
+        if file or data.remove_attachment
+        else [f for f in previous_files if f.id not in removed_ids]
+    )
+    uploads = [file] if file else (files or [])
+    if len(kept) + len(uploads) > 10:
+        raise invalid("每条资料或作业最多可附 10 个文件")
 
     if data.kind == "MATERIAL":
         if not data.category or data.due_at or data.submission_method or data.resource_id:
             raise invalid("请选择资料类型，作业字段仅用于作业")
-        if not (
-            data.description
-            or data.url
-            or file
-            or (item and item.attachment_name and not data.remove_attachment)
-        ):
+        if not (data.description or data.url or uploads or kept):
             raise invalid("请填写学习说明、添加链接或上传附件")
     else:
         if selected != {group.id}:
@@ -232,21 +254,20 @@ def save_item(
     item.due_at = data.due_at.astimezone(UTC).replace(tzinfo=None) if data.due_at else None
     item.submission_method = data.submission_method or None
     item.resource_id = data.resource_id or None
-    if file:
-        filename = (file.filename or "").replace("\\", "/").rsplit("/", 1)[-1]
+    for upload in uploads:
+        filename = (upload.filename or "").replace("\\", "/").rsplit("/", 1)[-1]
         filename = "".join(char for char in filename if char.isprintable()).strip()
         if not filename or len(filename) > 255:
             raise invalid("附件文件名无效")
-        content = file.file.read(MAX_ATTACHMENT + 1)
+        content = upload.file.read(MAX_ATTACHMENT + 1)
         if len(content) > MAX_ATTACHMENT:
             raise ApiError(413, "FILE_TOO_LARGE", "附件最大为 10 MB")
         if not content:
             raise invalid("附件不能为空")
-        item.attachment_name = filename
-        item.attachment = content
-    elif data.remove_attachment:
-        item.attachment_name = None
-        item.attachment = None
+        kept.append(TeachingAttachment(name=filename, data=content))
+    for position, attachment in enumerate(kept):
+        attachment.position = position
+    item.attachments = kept
 
     db.flush()
     removed = previous - selected
@@ -279,7 +300,9 @@ def list_content(class_id: str, db: DB, teacher: Teacher) -> TeacherContentList:
         .order_by(TeachingPublication.class_id)
     ):
         scopes[item_id].append(target)
+    share = db.get(TeachingShare, class_id)
     return TeacherContentList(
+        share_token=share.token if share else None,
         course_name=course.name,
         classes=[PublicationClass.model_validate(group) for group in groups],
         items=[teacher_view(item, scopes[item.id]) for item in items],
@@ -295,9 +318,10 @@ def create_content(
     teacher: Teacher,
     payload: Annotated[str, Form()],
     file: UploadFile | None = None,
+    files: list[UploadFile] | None = None,
 ) -> TeacherContentView:
     group, _ = teacher_scope(db, teacher, class_id, write=True)
-    return save_item(db, group, payload, file)
+    return save_item(db, group, payload, file, files)
 
 
 @router.put("/classes/{class_id}/teaching-content/{item_id}", operation_id="updateTeachingContent")
@@ -308,9 +332,10 @@ def update_content(
     teacher: Teacher,
     payload: Annotated[str, Form()],
     file: UploadFile | None = None,
+    files: list[UploadFile] | None = None,
 ) -> TeacherContentView:
     group, _ = teacher_scope(db, teacher, class_id, write=True)
-    return save_item(db, group, payload, file, find_item(db, class_id, item_id, lock=True))
+    return save_item(db, group, payload, file, files, find_item(db, class_id, item_id, lock=True))
 
 
 @router.delete(
@@ -337,12 +362,15 @@ def student_content(class_id: str, db: DB, student: Student) -> StudentContentLi
     return StudentContentList(items=[student_view(item, visible_ids) for item in items])
 
 
-def download(item: TeachingContent) -> Response:
-    if not item.attachment_name or item.attachment is None:
+def download(item: TeachingContent, attachment_id: str | None) -> Response:
+    attachment = next(
+        (f for f in item.attachments if attachment_id is None or f.id == attachment_id), None
+    )
+    if not attachment:
         raise missing()
-    filename = quote(item.attachment_name, safe="")
+    filename = quote(attachment.name, safe="")
     return Response(
-        item.attachment,
+        attachment.data,
         media_type="application/octet-stream",
         headers={
             "Content-Disposition": f"attachment; filename*=UTF-8''{filename}",
@@ -356,17 +384,93 @@ def download(item: TeachingContent) -> Response:
     "/classes/{class_id}/teaching-content/{item_id}/attachment",
     operation_id="downloadTeachingAttachment",
 )
-def teacher_attachment(class_id: str, item_id: str, db: DB, teacher: Teacher) -> Response:
+def teacher_attachment(
+    class_id: str, item_id: str, db: DB, teacher: Teacher, attachment_id: str | None = None
+) -> Response:
     teacher_scope(db, teacher, class_id)
-    return download(find_item(db, class_id, item_id))
+    return download(find_item(db, class_id, item_id), attachment_id)
 
 
 @router.get(
     "/student/classes/{class_id}/teaching-content/{item_id}/attachment",
     operation_id="downloadStudentTeachingAttachment",
 )
-def student_attachment(class_id: str, item_id: str, db: DB, student: Student) -> Response:
+def student_attachment(
+    class_id: str, item_id: str, db: DB, student: Student, attachment_id: str | None = None
+) -> Response:
     _, group, course = get_enrolled_class(db, user=student, class_id=class_id)
     if group.status != "ACTIVE" or course.status != "ACTIVE":
         raise missing()
-    return download(find_item(db, class_id, item_id))
+    return download(find_item(db, class_id, item_id), attachment_id)
+
+
+@router.put("/classes/{class_id}/teaching-share", operation_id="rotateTeachingShare")
+def rotate_share(class_id: str, db: DB, teacher: Teacher) -> dict[str, str]:
+    teacher_scope(db, teacher, class_id, write=True)
+    share = db.get(TeachingShare, class_id, with_for_update=True)
+    token = secrets.token_hex(24)
+    if share:
+        share.token = token
+    else:
+        db.add(TeachingShare(class_id=class_id, token=token))
+    db.commit()
+    return {"token": token}
+
+
+@router.delete(
+    "/classes/{class_id}/teaching-share", status_code=204, operation_id="stopTeachingShare"
+)
+def stop_share(class_id: str, db: DB, teacher: Teacher) -> None:
+    teacher_scope(db, teacher, class_id, write=True)
+    db.execute(delete(TeachingShare).where(TeachingShare.class_id == class_id))
+    db.commit()
+
+
+shared_router = APIRouter(
+    prefix="/api/v1/learn", tags=["teaching-content"], dependencies=[Depends(no_cache)]
+)
+
+
+class ShareKey(ApiModel):
+    token: str = Field(pattern=r"^[a-f0-9]{48}$")
+
+
+class SharedContent(StudentContentList):
+    course_name: str
+    class_name: str
+
+
+def shared_scope(db: Session, key: ShareKey) -> tuple[ClassGroup, Course]:
+    row = db.execute(
+        select(ClassGroup, Course)
+        .join(Course, Course.id == ClassGroup.course_id)
+        .join(TeachingShare, TeachingShare.class_id == ClassGroup.id)
+        .join(User, User.id == Course.owner_teacher_id)
+        .where(
+            TeachingShare.token == key.token,
+            ClassGroup.status == "ACTIVE",
+            Course.status == "ACTIVE",
+            User.status == "ACTIVE",
+        )
+    ).one_or_none()
+    if not row:
+        raise ApiError(404, "RESOURCE_NOT_FOUND", "学习链接已失效，请向老师索取新链接")
+    return row[0], row[1]
+
+
+@shared_router.post("", operation_id="readSharedContent")
+def read_shared_content(key: ShareKey, db: DB) -> SharedContent:
+    group, course = shared_scope(db, key)
+    items = published_content(db, group.id)
+    visible_ids = {item.id for item in items}
+    return SharedContent(
+        course_name=course.name,
+        class_name=group.name,
+        items=[student_view(item, visible_ids) for item in items],
+    )
+
+
+@shared_router.post("/{item_id}/{attachment_id}", operation_id="downloadSharedAttachment")
+def shared_attachment(item_id: str, attachment_id: str, key: ShareKey, db: DB) -> Response:
+    group, _ = shared_scope(db, key)
+    return download(find_item(db, group.id, item_id), attachment_id)

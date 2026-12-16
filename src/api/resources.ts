@@ -11,6 +11,8 @@ import type {
   ImportPreview,
   ImportResult,
   LoginResponse,
+  QuickIdentity,
+  QuickWindow,
   RosterMember,
   RosterPage,
   User,
@@ -44,15 +46,19 @@ export function createApi(client: ApiClient) {
     teachingContent: {
       list: (classId: string) => client.request<TeacherTeachingContentList>(`/classes/${classId}/teaching-content`),
       studentList: (classId: string) => client.request<{ items: TeachingContent[] }>(`/student/classes/${classId}/teaching-content`, { cache: 'no-store' }),
-      save: (classId: string, itemId: string | undefined, input: TeachingContentInput, file: File | null) => {
+      save: (classId: string, itemId: string | undefined, input: TeachingContentInput, files: File[]) => {
         const body = new FormData();
         body.set('payload', JSON.stringify(input));
-        if (file) body.set('file', file);
+        files.forEach(file => body.append('files', file));
         const path = `/classes/${classId}/teaching-content`;
         return client.request<TeacherTeachingContent>(itemId ? `${path}/${itemId}` : path, { method: itemId ? 'PUT' : 'POST', body });
       },
       withdraw: (classId: string, itemId: string) => client.request<void>(`/classes/${classId}/teaching-content/${itemId}`, { method: 'DELETE' }),
-      download: (classId: string, itemId: string, student: boolean) => client.download(`${student ? '/student' : ''}/classes/${classId}/teaching-content/${itemId}/attachment`),
+      rotateShare: (classId: string) => client.request<{ token: string }>(`/classes/${classId}/teaching-share`, { method: 'PUT' }),
+      stopShare: (classId: string) => client.request<void>(`/classes/${classId}/teaching-share`, { method: 'DELETE' }),
+      sharedList: (token: string) => client.request<{ course_name: string; class_name: string; items: TeachingContent[] }>('/learn', json('POST', { token }), false),
+      sharedDownload: (token: string, itemId: string, fileId: string) => client.download(`/learn/${itemId}/${fileId}`, json('POST', { token })),
+      download: (classId: string, itemId: string, student: boolean, fileId: string) => client.download(`${student ? '/student' : ''}/classes/${classId}/teaching-content/${itemId}/attachment?attachment_id=${encodeURIComponent(fileId)}`),
     },
     registrations: {
       lookup: (student_number: string, name: string) => client.request<{ items: RegistrationClass[] }>('/auth/student-registration/classes', json('POST', { student_number, name }), false),
@@ -81,11 +87,18 @@ export function createApi(client: ApiClient) {
       createItem: (classId: string, input: ScoreItemInput & { expected_version: number }) => client.request<ScoreBook>(`/classes/${classId}/scores/items`, json('POST', input)),
       updateItem: (classId: string, itemId: string, input: Omit<ScoreItemInput, 'category'> & { expected_version: number }) => client.request<ScoreBook>(`/classes/${classId}/scores/items/${itemId}`, json('PATCH', input)),
       deleteItem: (classId: string, itemId: string, input: { expected_version: number }) => client.request<ScoreBook>(`/classes/${classId}/scores/items/${itemId}`, json('DELETE', input)),
+      saveStudent: (classId: string, input: { expected_version: number; enrollment_id: string; records: { item_id: string; points: string | null; note: string }[] }) => client.request<ScoreBook>(`/classes/${classId}/scores/student-records`, json('PUT', input)),
       saveRecords: (classId: string, itemId: string, input: { expected_version: number; records: ScoreRecordInput[] }) => client.request<ScoreBook>(`/classes/${classId}/scores/items/${itemId}/records`, json('PUT', input)),
       history: (classId: string, enrollmentId?: string) => client.request<{ items: ScoreHistory[] }>(`/classes/${classId}/scores/history${queryString({ enrollment_id: enrollmentId })}`),
       export: (classId: string, format: 'csv' | 'xlsx', kind: 'summary' | 'details') => client.download(`/classes/${classId}/scores/export${queryString({ format, kind })}`),
     },
     auth: {
+      quickWindow: () => client.request<QuickWindow>('/quick/window', { cache: 'no-store' }, false),
+      setQuickWindow: (minutes: number) => client.request<QuickWindow>('/quick/window', json('PUT', { minutes })),
+      quickLogin: (student_number: string, name: string) =>
+        client.request<{ access_token: string; user: QuickIdentity }>('/quick/login', json('POST', { student_number, name }), false),
+      quickMe: (token: string) => client.request<QuickIdentity>('/quick/me', { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' }, false),
+      quickLogout: () => client.request<void>('/quick/logout', { method: 'POST' }, false),
       login: (username: string, password: string) => client.request<LoginResponse>('/auth/login', json('POST', { username, password }), false),
       refresh: () => client.request<LoginResponse>('/auth/refresh', { method: 'POST' }, false),
       logout: () => client.request<void>('/auth/logout', { method: 'POST' }, false),
