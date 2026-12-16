@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useApi } from '../../app/auth';
-import type { Course } from '../../api/types';
+import { useAllCourses } from '../courses/useAllCourses';
 import { EmptyState, ErrorState, LoadingState } from '../../components/AsyncState';
 import { ScoreEditor } from './ScoreEditor';
 import { discardMessage, useUnsavedScores } from './useUnsavedScores';
@@ -12,11 +12,7 @@ export function ScoresPage() {
   const api = useApi(); const queryClient = useQueryClient(); const [params, setParams] = useSearchParams();
   const [dirty, setDirty] = useState(false); const releaseGuard = useUnsavedScores(dirty);
   const [initialSelection, setInitialSelection] = useState<{ courseId: string; classId: string } | null>(null);
-  const context = useQuery({ queryKey: ['courses', 'scores-context'], queryFn: async () => {
-    const all: Course[] = []; let page = 1;
-    do { const result = await api.courses.list({ page, page_size: 100 }); all.push(...result.items); if (all.length >= result.total || !result.items.length) break; page++; } while (true);
-    return all;
-  } });
+  const context = useAllCourses();
   const courses = context.data ?? [];
   useEffect(() => {
     if (!initialSelection && courses.length) {

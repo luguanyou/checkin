@@ -54,8 +54,8 @@ export function StudentPortalPage() {
       : !courses.length ? <EmptyState title="暂无班级" description="请联系任课老师确认是否在班级名单中。" />
       : !selectedClass ? <section aria-label="课程班级">
         <h2 className="course-prompt">选择要进入的课程 <small>共 {courses.length} 门</small></h2>
-        <div className="course-grid">{courses.map(item =>
-          <button key={item.id} className="course-card" onClick={() => navigateCourse(item.id)}>
+        <div className="student-course-grid">{courses.map(item =>
+          <button key={item.id} className="student-course-card" onClick={() => navigateCourse(item.id)}>
             <span><BookOpen aria-hidden="true" /></span>
             <div><strong>{item.course_name}</strong><small>{courseInfo(item)}</small></div>
             <ChevronRight aria-hidden="true" size={20} />

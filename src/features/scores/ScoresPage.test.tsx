@@ -149,14 +149,14 @@ describe('usual scores', () => {
   it('keeps default selection and drafts when course ordering changes', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } }); mount(client, '/scores');
     fireEvent.change(await screen.findByLabelText('张敏本次积分'), { target: { value: '0.5' } });
-    act(() => { client.setQueryData(['courses', 'scores-context'], [{ id: 'other-course', name: '新课程', classes: [{ id: 'other-class', name: '新班级', status: 'ACTIVE' }] }, { ...book.course, classes: [book.class_group] }]); });
+    act(() => { client.setQueryData(['courses', 'all'], [{ id: 'other-course', name: '新课程', classes: [{ id: 'other-class', name: '新班级', status: 'ACTIVE' }] }, { ...book.course, classes: [book.class_group] }]); });
     await screen.findByRole('option', { name: '新课程' }); expect(screen.getByLabelText('班级')).toHaveValue('c1'); expect(screen.getByLabelText('张敏本次积分')).toHaveValue(0.5); expect(api.scores.get).not.toHaveBeenCalledWith('other-class');
   });
   it('keeps a mounted draft when background scores and courses refresh fail', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } }); mount(client);
     fireEvent.change(await screen.findByLabelText('张敏本次积分'), { target: { value: '0.5' } });
     api.scores.get.mockRejectedValue(new Error('刷新失败')); api.courses.list.mockRejectedValue(new Error('网络失败'));
-    await act(async () => { await client.refetchQueries({ queryKey: ['scores', 'c1'] }); await client.refetchQueries({ queryKey: ['courses', 'scores-context'] }); });
+    await act(async () => { await client.refetchQueries({ queryKey: ['scores', 'c1'] }); await client.refetchQueries({ queryKey: ['courses', 'all'] }); });
     await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2)); expect(screen.getByLabelText('张敏本次积分')).toHaveValue(0.5);
   });
 });

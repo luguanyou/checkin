@@ -36,8 +36,8 @@
 }
 .hub-tools button:hover { background: var(--brand-soft); }
 .course-prompt { border-top: 1px solid var(--border); padding-top: 20px; font-size: 18px; }
-.course-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 14px; }
-.course-card {
+.student-course-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 14px; }
+.student-course-card {
   display: grid;
   grid-template-columns: auto minmax(0,1fr) auto;
   align-items: center;
@@ -50,12 +50,12 @@
   color: var(--brand);
   transition: border-color .15s, box-shadow .15s;
 }
-.course-card:is(:hover,:active) { border-color: var(--brand-active); box-shadow: var(--shadow); }
-.course-card span { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 14px; background: var(--brand-soft); }
-.course-card:nth-child(3n+2) span { color: var(--late); background: var(--late-soft); }
-.course-card:nth-child(3n) span { color: var(--leave); background: var(--leave-soft); }
-.course-card strong { font-size: 18px; }
-.course-card small { display: block; margin-top: 5px; color: var(--muted); }
+.student-course-card:is(:hover,:active) { border-color: var(--brand-active); box-shadow: var(--shadow); }
+.student-course-card span { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 14px; background: var(--brand-soft); }
+.student-course-card:nth-child(3n+2) span { color: var(--late); background: var(--late-soft); }
+.student-course-card:nth-child(3n) span { color: var(--leave); background: var(--leave-soft); }
+.student-course-card strong { font-size: 18px; }
+.student-course-card small { display: block; margin-top: 5px; color: var(--muted); }
 .course-banner {
   border-radius: 16px;
   padding: 22px;

@@ -114,6 +114,24 @@ describe('business pages', () => {
     expect(await screen.findByText('张敏')).toBeInTheDocument();
     expect(api.roster.list).toHaveBeenCalledWith('class-1', expect.objectContaining({ page: 1 }));
   });
+
+  it('switches between same-named classes across course pages and resets roster filters', async () => {
+    const user = userEvent.setup();
+    const other = { ...course, id: 'course-2', name: '设计史', classes: [{ ...course.classes[0], id: 'class-2' }] };
+    api.courses.list.mockResolvedValueOnce({ ...page, total: 2 })
+      .mockResolvedValueOnce({ ...page, items: [other], page: 2, total: 2 });
+    render(wrapper(<Routes><Route path="/classes/:classId/roster" element={<RosterPage />} /></Routes>,
+      '/classes/class-1/roster?page=3&q=张&status=REMOVED'));
+    await screen.findByText('张敏');
+    expect(api.courses.list).toHaveBeenCalledWith({ page: 2, page_size: 100 });
+    expect(screen.getByRole('option', { name: /2024 级 2 班 · 设计史/ })).toHaveValue('class-2');
+    api.roster.list.mockResolvedValue({ items: [], page: 1, page_size: 20, total: 0 });
+    await user.selectOptions(screen.getByRole('combobox', { name: '选择班级' }), 'class-2');
+    expect(await screen.findByText('没有匹配的学生')).toBeInTheDocument();
+    expect(screen.queryByText('张敏')).not.toBeInTheDocument();
+    expect(api.roster.list).toHaveBeenLastCalledWith('class-2', { page: 1, page_size: 20, q: undefined, status: 'ACTIVE' });
+    expect(screen.getByRole('link', { name: '学生注册审核' })).toHaveAttribute('href', '/classes/class-2/registrations');
+  });
 });
 
 it('adds a student through the roster dialog and keeps errors editable', async () => {

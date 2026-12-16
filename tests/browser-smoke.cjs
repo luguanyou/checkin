@@ -183,6 +183,7 @@ async function installApi(page, data) {
       return json(member);
     }
     if (endpoint === '/api/v1/classes/class-1/roster' && method === 'GET') return json({ items: data.roster, page: 1, page_size: 20, total: data.roster.length });
+    if (endpoint === '/api/v1/classes/class-2/roster' && method === 'GET') return json({ items: [], page: 1, page_size: 20, total: 0 });
     if (endpoint === '/api/v1/classes/class-1/roster/import-preview' && method === 'POST') return json({ preview_id: 'preview-1', expires_at: '2026-09-03T02:00:00Z', summary: { total: 2, valid: 2, errors: 0, duplicates: 0, importable: 2 }, rows: [{ row_number: 2, student_number: '20260001', name: '张敏', gender: '女', class_name: '2024 级 2 班', major: '工业设计', status: 'valid', code: null, fields: [], message: null }] }, 201);
     if (endpoint === '/api/v1/classes/class-1/roster/import-confirm' && method === 'POST') return json({ preview_id: 'preview-1', created_students: 0, created_enrollments: 0, restored_enrollments: 0, skipped: 2, failed: 0 });
     if (endpoint === '/api/v1/classes/class-1/attendance-sessions' && method === 'POST') return json(data.session, 201);
@@ -450,6 +451,33 @@ async function run() {
     await page.getByLabel('课程名称').fill('服务设计专题'); await page.getByLabel('课程代码').fill('SD301'); await page.getByRole('button', { name: '创建课程' }).click();
     await page.getByText('服务设计专题').waitFor();
 
+    await page.getByRole('button', { name: '新建班级' }).last().click();
+    await page.getByLabel('班级名称').fill('26级计算机网络技术1班');
+    await page.getByRole('button', { name: '创建班级' }).click();
+    await page.getByText('26级计算机网络技术1班').waitFor();
+    for (const width of [1910, 1001, 768, 390, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      const card = page.locator('.course-card').last();
+      assert.ok(await card.evaluate(el => {
+        const header = el.querySelector('header').getBoundingClientRect();
+        const row = el.querySelector('.class-row').getBoundingClientRect();
+        return row.top >= header.bottom && row.width > el.clientWidth * 0.8 &&
+          [...el.querySelectorAll('.btn')].every(btn => btn.clientHeight <= 48 && btn.scrollWidth <= btn.clientWidth);
+      }), `course card layout at ${width}px`);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `courses at ${width}px overflow`);
+      if ([1910, 390].includes(width)) {
+        await page.locator('.toast.visible').waitFor({ state: 'hidden' });
+        await page.screenshot({ path: path.join(root, '.superpowers', `courses-${width}.png`) });
+      }
+    }
+    await page.getByRole('link', { name: '学生名单' }).click();
+    await page.getByRole('combobox', { name: '选择班级' }).selectOption('class-2');
+    await page.getByRole('heading', { name: '26级计算机网络技术1班' }).waitFor();
+    await page.getByText('没有匹配的学生').waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'mobile roster overflow');
+    await page.screenshot({ path: path.join(root, '.superpowers', 'roster-mobile.png') });
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.getByRole('link', { name: '课程班级' }).click();
     await page.getByRole('link', { name: '管理名单' }).first().click(); await page.getByRole('heading', { name: '2024 级 2 班' }).waitFor();
     await page.getByRole('button', { name: '重置张敏密码', exact: true }).click();
     await page.getByRole('heading', { name: '重置学生密码' }).waitFor();
@@ -486,7 +514,7 @@ async function run() {
     await page.getByRole('button', { name: '导入名单' }).click(); await page.locator('input[type=file]').setInputFiles({ name: 'roster.csv', mimeType: 'text/csv', buffer: Buffer.from('student_number,name\n1,test') });
     await page.getByText('检查校验结果并选择重复数据处理方式。').waitFor(); await page.getByRole('button', { name: '确认导入' }).click(); await page.getByRole('heading', { name: '导入完成' }).waitFor(); await page.getByRole('button', { name: '完成' }).click();
 
-    await page.getByRole('link', { name: '工作台' }).first().click(); await page.getByRole('button', { name: '开始点名' }).click(); await page.getByRole('heading', { name: '张敏' }).waitFor();
+    await page.getByRole('link', { name: '工作台' }).first().click(); await page.getByRole('article').filter({ hasText: '产品设计方法' }).getByRole('button', { name: '开始点名' }).click(); await page.getByRole('heading', { name: '张敏' }).waitFor();
     await page.keyboard.press('Space'); await page.getByRole('heading', { name: '李明' }).waitFor(); await page.keyboard.press('1'); await page.getByText('全部已同步').waitFor();
     await page.getByRole('button', { name: '结束点名' }).click(); await page.getByRole('button', { name: '确认结束' }).click(); await page.getByRole('heading', { name: '产品设计方法' }).waitFor();
     await page.getByRole('button', { name: '修正' }).last().click(); await page.getByLabel('修正原因').fill('学生课间到场补签'); await page.getByRole('combobox', { name: '考勤状态' }).selectOption('late'); await page.getByRole('button', { name: '确认修正' }).click(); await page.getByText('考勤状态已修正').waitFor();
@@ -570,6 +598,9 @@ async function run() {
     }
     const unnamed = await page.locator('button:visible').evaluateAll((items) => items.filter((item) => !(item.getAttribute('aria-label') || item.textContent.trim())).length);
     assert.equal(unnamed, 0, 'all visible buttons need an accessible name'); assert.deepEqual(errors, []);
+    await page.getByRole('button', { name: '退出登录' }).click();
+    await page.getByRole('heading', { name: '登录课点' }).waitFor();
+    assert.equal(fixtures.authenticated, false);
     console.log('React browser checks passed: student registration and teacher/monitor approval, monitor grants/revocation and scoring, student privacy and visibility, admin routing/logout, teacher attendance and scores workflows, accessibility, and responsive overflow.');
   } finally {
     if (browser) await browser.close(); vite.kill();
